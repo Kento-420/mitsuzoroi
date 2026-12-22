@@ -283,6 +283,34 @@ html.ingame,html.ingame body{overscroll-behavior-y:contain}
 .gr{display:flex;align-items:center;gap:10px;font-size:12.5px;line-height:1.4;color:var(--sub)}
 .gr .sets{flex:none;width:100px;gap:8px;justify-content:flex-start}
 .gr b{display:block;font-size:13.5px;color:var(--ink)}
+/* おてほん（動く見本） */
+.demo{background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:10px 10px 8px;display:grid;gap:6px}
+.box .demo{background:var(--bg)}
+.dstage{position:relative;height:60px;display:grid;place-items:center}
+.drow{display:flex;gap:6px;align-items:center;justify-content:center}
+.demo .card{width:30px;height:40px;font-size:17px;border-radius:6px;transition:transform .25s,opacity .5s}
+.demo .card .lb{font-size:11px}
+.demo .ok{box-shadow:0 0 0 2.5px var(--acc)}
+.demo .dmid{opacity:.5}
+.demo .dnew{animation:dflip .35s}
+@keyframes dflip{0%{transform:rotateY(90deg) scale(1.2)}100%{transform:none}}
+.demo .dwin{box-shadow:0 0 0 3px var(--acc),0 0 12px 3px color-mix(in srgb,var(--acc) 50%,transparent);transform:translateY(-5px)}
+.demo .dgone{opacity:0;transform:translateY(-16px) scale(.6)}
+.demo .dbad{box-shadow:0 0 0 3px var(--warn);animation:shake .4s;opacity:1}
+.dfin{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:color-mix(in srgb,var(--ink) 28%,transparent);border:2px solid var(--ink);opacity:0;transition:left .45s ease,top .45s ease,opacity .2s;pointer-events:none;z-index:2}
+.dcap{font-size:13px;font-weight:800;text-align:center;line-height:1.35;min-height:2.7em;display:grid;place-items:center}
+.ddots{display:flex;gap:5px;justify-content:center}
+.ddots i{width:6px;height:6px;border-radius:50%;background:var(--line)}
+.ddots i.on{background:var(--ink)}
+.dg{display:flex;align-items:center;gap:8px;font-size:13.5px}
+.dg b{margin-left:4px}
+/* 対戦中は、下の帯の左はしの「？」で、左下の隅に小さく出す */
+.okbar{display:flex;gap:8px;padding-left:max(16px,calc(50% - 224px));padding-right:max(16px,calc(50% - 224px))}
+.okbar .btn{flex:1;max-width:none;margin:0}
+.okbar .help{flex:none;width:56px;min-height:56px;padding:0;border-radius:50%;font-weight:800;font-size:20px}
+.okbar .help.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.demofloat{position:fixed;left:max(12px,calc(50% - 228px));bottom:calc(88px + env(safe-area-inset-bottom,0px));width:240px;z-index:4;border-radius:16px;box-shadow:0 8px 24px rgba(90,66,38,.4)}
+.demofloat .x{position:absolute;top:-10px;right:-10px;width:32px;height:32px;min-height:0;padding:0;border-radius:50%;font-size:14px;background:var(--ink);color:var(--panel);border-color:var(--ink)}
 </style>
 
 <script>
@@ -397,7 +425,7 @@ if (typeof document !== 'undefined') (() => {
   const FAST = !!window.__mzFast, ms = (x) => (FAST ? Math.round(x * 0.12) : x); // 確認用の早回し（ふだんは等速）
   const LV = ['よわい', 'ふつう', 'つよい'], CPU = ['きつね', 'たぬき', 'うさぎ', 'ねこ', 'くま'];
   // S=盤面（ホスト・ひとり遊びは本物、ゲストは自分に見える分だけ）／me=自分の席／G=席ごとの情報（ホスト・ひとり遊び）
-  let S = null, me = 0, G = { cpu: [], pid: [], sub: [], gid: '' }, mems = [], level = 1, count = 4, timer = null, vt = null, showRules = false, showLeave = false, showWin = false, lastAct = '', flash = false, pace = 'turn', sel = null, fresh = false, settle = false, aim = null, aimV = null, lnEnd = null, lnRun = 0;
+  let S = null, me = 0, G = { cpu: [], pid: [], sub: [], gid: '' }, mems = [], level = 1, count = 4, timer = null, vt = null, showRules = false, showLeave = false, showWin = false, showDemo = false, lastAct = '', flash = false, pace = 'turn', sel = null, fresh = false, settle = false, aim = null, aimV = null, lnEnd = null, lnRun = 0;
   let net = null, lobby = null, oks = [], info = null, busy = false, copied = '', beat = null;
   // 画面全体の色あいを3つから選べる（えらんだ色はこの端末に覚える）
   const THEMES = [
@@ -612,7 +640,7 @@ if (typeof document !== 'undefined') (() => {
     else if (net && offline(S.turn)) b = info[S.turn].sub ? wait(esc(who) + ' の代わりにCPUが進めています…') : net.role === 'host' ? go('sub', esc(who) + ' の代わりにCPUが進める') : wait(esc(who) + ' がつなぎ直し中…');
     else if (!net && pace === 'step' && S.rev.length) b = go('step', 'OK（' + esc(who) + ' の続きを見る）');
     else b = wait('見ているだけ ・ ' + esc(who) + ' がめくっています…');
-    return '<div class="okbar">' + b + '</div>';
+    return '<div class="okbar"><button class="btn help' + (showDemo ? ' on' : '') + '" data-go="demo" aria-label="おてほんを見る">？</button>' + b + '</div>';
   }
   function overHtml() {
     let why = { seven: face(7, 'set') + ' をそろえた（7は1セットで勝ち）', three: '3セット集めた', count: 'セットの数がいちばん多い' }[S.reason] || '';
@@ -627,7 +655,8 @@ if (typeof document !== 'undefined') (() => {
   }
   function homeHtml() {
     return '<h1>みつぞろい</h1><p class="lead">同じ数字を3枚めくってそろえる、記憶と探り合いのカードゲーム。</p>' +
-      '<details class="rules"><summary>あそびかたとゴールを見る</summary>' + turnHtml() + winsHtml() + '</details>' +
+      '<div class="lab">おてほん（見ているだけで分かる）</div>' + SLOT +
+      '<details class="rules"><summary>あそびかたとゴールを止めて見る</summary>' + turnHtml() + winsHtml() + '</details>' +
       '<div class="lab">人数（あなた＋CPU）</div><div class="row">' + [3, 4, 5, 6].map((n) => '<button class="btn' + (n === count ? ' on' : '') + '" data-n="' + n + '">' + n + '人</button>').join('') + '</div>' +
       '<div class="lab">CPUの強さ（覚えのよさ）</div><div class="row">' + LV.map((s, i) => '<button class="btn' + (i === level ? ' on' : '') + '" data-lv="' + i + '">' + s + '</button>').join('') + '</div>' +
       '<div class="lab">進み方（相手の番をどこで止めるか）</div><div class="row">' + [['step', '1枚ずつOK'], ['turn', '番ごとにOK'], ['auto', '自動']].map((x) => '<button class="btn' + (pace === x[0] ? ' on' : '') + '" data-pace="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
@@ -663,11 +692,44 @@ if (typeof document !== 'undefined') (() => {
     }
     return h + (showLeave ? leaveHtml() : '');
   }
+  // ───────── おてほん（動く見本） ─────────
+  // 小さな札と指が動いて「3枚そろえる → はずれはもどる → 手札は両はしだけ → ゴール」を順にくり返す。
+  // 画面を描きなおしても続きから動くよう、部品は1つだけ作って、置き場所（#demoslot）に差しこむ。
+  const demoEl = document.createElement('div'); demoEl.className = 'demo';
+  demoEl.innerHTML = '<div class="dstage"><div class="drow"></div><i class="dfin"></i></div><div class="dcap"></div><div class="ddots"><i></i><i></i><i></i><i></i></div>';
+  const dq = (q) => demoEl.querySelector(q), dCard = (i) => dq('.drow').children[i];
+  const dRow = (vals, hand) => { dq('.dfin').style.opacity = 0; dq('.drow').innerHTML = vals.map((v, i) => { const end = i === 0 || i === vals.length - 1; return '<span class="card back' + (hand ? (end ? ' ok' : ' dmid') : '') + '" data-n="' + v + '" style="--h:' + hue(v) + '">' + (hand && end ? '<span class="lb">' + (i ? '大' : '小') + '</span>' : '') + '</span>'; }).join(''); };
+  const dTap = (i) => { const c = dCard(i), f = dq('.dfin'); f.style.opacity = 1; f.style.left = c.offsetLeft + c.offsetWidth / 2 + 'px'; f.style.top = c.offsetTop + c.offsetHeight * 0.62 + 'px'; };
+  const dFlip = (i) => { const c = dCard(i), v = c.dataset.n; c.className = 'card v' + v + ' dnew'; c.textContent = v; };
+  const dBack = (i) => { const c = dCard(i); c.className = 'card back dnew'; c.textContent = ''; };
+  const dMark = (i, cls) => dCard(i).classList.add(cls);
+  const dCap = (t, n) => { dq('.dcap').textContent = t; [...dq('.ddots').children].forEach((d, k) => d.classList.toggle('on', k === n)); };
+  const dGoal = (vs, t) => { dq('.dfin').style.opacity = 0; dq('.drow').innerHTML = '<span class="dg">' + vs.map((v) => face(v, 'set')).join('') + '<b>' + t + '</b></span>'; };
+  const DEMO = [
+    [0, () => { dRow([5, 8, 5, 2, 5]); dCap('同じ数字を3枚めくると、もらえる', 0); }],
+    [800, () => dTap(0)], [500, () => dFlip(0)], [700, () => dTap(2)], [500, () => dFlip(2)], [700, () => dTap(4)], [500, () => dFlip(4)],
+    [500, () => { [0, 2, 4].forEach((i) => dMark(i, 'dwin')); dq('.dfin').style.opacity = 0; }], [1000, () => [0, 2, 4].forEach((i) => dMark(i, 'dgone'))],
+    [1000, () => { dRow([5, 8, 3, 2, 9]); dCap('ちがう数字が出たら、伏せてもどる', 1); }],
+    [800, () => dTap(0)], [500, () => dFlip(0)], [700, () => dTap(1)], [500, () => dFlip(1)],
+    [500, () => { dMark(1, 'dbad'); dq('.dfin').style.opacity = 0; }], [1100, () => { dBack(0); dBack(1); }],
+    [1100, () => { dRow([2, 4, 6, 9, 11], true); dCap('人の手札は、両はし（小・大）だけ', 2); }],
+    [900, () => dTap(2)], [500, () => dMark(2, 'dbad')], [1000, () => dTap(0)], [500, () => dFlip(0)], [800, () => dTap(4)], [500, () => dFlip(4)],
+    [1200, () => { dGoal([2, 9, 11], '3セットで勝ち'); dCap('ゴールは3つ。どれか1つで勝ち', 3); }],
+    [1600, () => dGoal([7], '7なら1セットで勝ち')], [1600, () => dGoal([3, 4], '3＋4＝7 でも勝ち')], [1600, () => dGoal([8, 1], '8−1＝7 でも勝ち')], [1700, null]];
+  let di = 0;
+  (function run() {
+    if (!demoEl.isConnected) { di = 0; return setTimeout(run, 300); } // 出ていないあいだは止めて、出たら最初から
+    const st = DEMO[di];
+    setTimeout(() => { if (demoEl.isConnected && st[1]) { try { st[1](); } catch (e) {} } di = (di + 1) % DEMO.length; run(); }, st[0] || 30);
+  })();
+  const mountDemo = () => { const slot = document.getElementById('demoslot'); if (slot) { if (demoEl.parentNode !== slot) slot.appendChild(demoEl); } else if (demoEl.parentNode) demoEl.remove(); };
+  const SLOT = '<div id="demoslot"></div>';
+
   function render() {
     document.documentElement.classList.toggle('ingame', !!(net && S));
     if (!S) {
       const f = document.activeElement, keep = f && (f.id === 'nm' || f.id === 'rm') ? [f.id, f.value, f.selectionStart] : null;
-      app.innerHTML = net ? lobbyHtml() : homeHtml(); app.classList.remove('picked', 'watch', 'picking'); placeTok();
+      app.innerHTML = net ? lobbyHtml() : homeHtml(); app.classList.remove('picked', 'watch', 'picking'); mountDemo(); placeTok();
       if (keep) { const el = document.getElementById(keep[0]); if (el) { el.value = keep[1]; el.focus(); try { el.setSelectionRange(keep[2], keep[2]); } catch (e) {} } }
       return;
     }
@@ -686,12 +748,13 @@ if (typeof document !== 'undefined') (() => {
     flash = false; fresh = false;
     if (showLeave) h += leaveHtml();
     else if (S.phase === 'over') h += overHtml();
-    else if (net && G.gate) h += '<div class="over"><div class="box"><h2>はじめる前に</h2>' + turnHtml() + winsHtml() + '<p class="lead small">全員が「わかった」を押すと対戦がはじまります。</p>' +
+    else if (net && G.gate) h += '<div class="over"><div class="box"><h2>こうやって遊ぶ</h2>' + SLOT + '<details class="rules"><summary>止めて見る</summary>' + turnHtml() + winsHtml() + '</details><p class="lead small">全員が「わかった」を押すと対戦がはじまります。</p>' +
       '<div class="foot">' + (oks.indexOf(me) < 0 ? '<button class="btn go" data-go="ok">わかった</button>' : '<button class="btn done" disabled>押しました ・ みんなを待っています（' + okCount() + '）</button>') + '</div></div></div>';
-    else if (showWin) h += '<div class="over"><div class="box"><h2>はじめる前に</h2>' + turnHtml() + winsHtml() + '<p class="lead small">「わかった」を押すと対戦がはじまります。あとで「ルール」からも見られます。</p><div class="foot"><button class="btn go" data-go="gotit">わかった（はじめる）</button></div></div></div>';
-    else if (showRules) h += '<div class="over"><div class="box"><h2>ルール</h2><p class="lead small">' + (net ? 'オンライン対戦は、ルールを見ているあいだも進みます。' : 'ルールを見ているあいだ、対戦は止まっています。') + '</p>' + turnHtml() + winsHtml() + '<details class="rules"><summary>文章でくわしく読む</summary>' + RULES + '</details><div class="foot"><button class="btn go" data-go="close">とじる（対戦にもどる）</button></div></div></div>';
+    else if (showWin) h += '<div class="over"><div class="box"><h2>こうやって遊ぶ</h2>' + SLOT + '<details class="rules"><summary>止めて見る</summary>' + turnHtml() + winsHtml() + '</details><p class="lead small">「わかった」を押すと対戦がはじまります。あとで左下の「？」からも見られます。</p><div class="foot"><button class="btn go" data-go="gotit">わかった（はじめる）</button></div></div></div>';
+    else if (showRules) h += '<div class="over"><div class="box"><h2>ルール</h2><p class="lead small">' + (net ? 'オンライン対戦は、ルールを見ているあいだも進みます。' : 'ルールを見ているあいだ、対戦は止まっています。') + '</p>' + SLOT + turnHtml() + winsHtml() + '<details class="rules"><summary>文章でくわしく読む</summary>' + RULES + '</details><div class="foot"><button class="btn go" data-go="close">とじる（対戦にもどる）</button></div></div></div>';
+    else if (showDemo) h += '<div class="demofloat">' + SLOT + '<button class="btn x" data-go="demo" aria-label="おてほんをとじる">✕</button></div>';
     const was = new Map(); app.querySelectorAll('.card[data-c]').forEach((el) => was.set(el.dataset.c, el.getBoundingClientRect()));
-    app.innerHTML = h; app.classList.toggle('picked', !!(mine && sel)); app.classList.toggle('picking', mine); app.classList.toggle('watch', !myTurn); placeTok(); if (wasFresh) burst();
+    app.innerHTML = h; app.classList.toggle('picked', !!(mine && sel)); app.classList.toggle('picking', mine); app.classList.toggle('watch', !myTurn); mountDemo(); placeTok(); if (wasFresh) burst();
     if (was.size && !still()) {
       const moves = []; // 先に全部測ってから動かす（測定に動きが混ざらないように）
       app.querySelectorAll('.card[data-c]').forEach((el) => { const a = was.get(el.dataset.c); if (!a) return; const b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top; if (Math.abs(dx) + Math.abs(dy) > 1.5) moves.push([el, dx, dy]); });
@@ -919,6 +982,7 @@ if (typeof document !== 'undefined') (() => {
     else if (g === 'start') { showRules = false; homeMsg = ''; start(); }
     else if (g === 'home') { if (net) { showLeave = true; render(); } else { clearTimeout(timer); clearTimeout(vt); S = null; aim = null; settle = false; showRules = false; render(); } }
     else if (g === 'stay') { showLeave = false; render(); }
+    else if (g === 'demo') { showDemo = !showDemo; render(); }
     else if (g === 'leave') leave();
     else if (g === 'rules') { showRules = true; if (!net) { clearTimeout(timer); aim = null; } render(); }
     else if (g === 'close') { showRules = false; render(); if (!settle) tick(); }
