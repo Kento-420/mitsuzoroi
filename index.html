@@ -226,6 +226,24 @@ h2{margin:0;font-size:22px;font-weight:800;text-wrap:balance}
 .seat.turn .av,#tok{color:#fffdf6}
 </style>
 
+<style>
+/* オンライン：待合室・通信の知らせ */
+html.ingame,html.ingame body{overscroll-behavior-y:contain}
+.inp{flex:1;min-width:0;font:inherit;font-weight:800;color:var(--ink);background:#fffdf6;border:1.5px solid var(--line);border-radius:999px;padding:8px 16px;min-height:46px}
+.inp:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+#rm{letter-spacing:.14em;text-transform:uppercase}
+.room{display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:18px;padding:10px 14px}
+.room .lab{margin:0}
+.code{flex:1;font-size:24px;letter-spacing:.14em;font-variant-numeric:tabular-nums}
+.link{margin:0;font-size:12px;color:var(--sub);word-break:break-all;user-select:all;-webkit-user-select:all}
+.small{font-size:12.5px}
+.plist{background:var(--panel);border-radius:18px;padding:2px 14px 10px}
+.plist .res:first-child{border-top:0}
+.netbar{margin:0;background:#f8e7e2;border:2px solid var(--warn);color:#a44040;border-radius:16px;padding:8px 12px;font-weight:800;font-size:13.5px}
+.okd{font-size:10.5px;font-weight:800;background:var(--acc);color:#fffdf6;border-radius:999px;padding:0 7px;white-space:nowrap}
+.box .btn{width:100%}
+</style>
+
 <script>
 //<engine>
 const E = (() => {
@@ -335,63 +353,58 @@ if (typeof module !== 'undefined') module.exports = { E, AI };
 
 if (typeof document !== 'undefined') (() => {
   const app = document.getElementById('app');
+  const FAST = !!window.__mzFast, ms = (x) => (FAST ? Math.round(x * 0.12) : x); // 確認用の早回し（ふだんは等速）
   const LV = ['よわい', 'ふつう', 'つよい'], CPU = ['きつね', 'たぬき', 'うさぎ', 'ねこ', 'くま'];
-  let S = null, mems = [], level = 1, count = 4, timer = null, showRules = false, lastAct = '', flash = false, pace = 'turn', sel = null, fresh = false, settle = false, aim = null, lnEnd = null, lnRun = 0;
+  // S=盤面（ホスト・ひとり遊びは本物、ゲストは自分に見える分だけ）／me=自分の席／G=席ごとの情報（ホスト・ひとり遊び）
+  let S = null, me = 0, G = { cpu: [], pid: [], sub: [], gid: '' }, mems = [], level = 1, count = 4, timer = null, vt = null, showRules = false, showLeave = false, lastAct = '', flash = false, pace = 'turn', sel = null, fresh = false, settle = false, aim = null, aimV = null, lnEnd = null, lnRun = 0;
+  let net = null, lobby = null, oks = [], info = null, busy = false, copied = '', beat = null;
   // 画面全体の色あいを3つから選べる（えらんだ色はこの端末に覚える）
   const THEMES = [
     ['きなり', { ink: '#5a4226', sub: '#8c7753', back: '#c99258', back2: '#dcae78', line: '#dccfa6', felt: '#e4dbb6', panel: '#fcf8ea', bg: '#f4edd8', acc: '#4f8fb5', 'mine-bg': '#e5eef5', 'mine-t': '#2a6288', go1: '#a8906f', go2: '#8f7758', 'go-ink': '#fffbed' }],
     ['あい', { ink: '#22405c', sub: '#607890', back: '#41628a', back2: '#5d7fa8', line: '#d3dbdd', felt: '#dde6e6', panel: '#fdfcf5', bg: '#f2efe4', acc: '#5aa9d6', 'mine-bg': '#e3eff7', 'mine-t': '#23628c', go1: '#63a0c4', go2: '#4c89ae', 'go-ink': '#ffffff' }],
     ['わかくさ', { ink: '#4f4428', sub: '#857a56', back: '#7da58f', back2: '#9cc0aa', line: '#d9d6b0', felt: '#e3ead0', panel: '#fcf9ea', bg: '#f3eedb', acc: '#4f8fb5', 'mine-bg': '#e5eef5', 'mine-t': '#2a6288', go1: '#93bfa3', go2: '#76a689', 'go-ink': '#17362a' }]];
-  let theme = 0; try { theme = Math.min(THEMES.length - 1, Math.max(0, +localStorage.getItem('mz-theme2') || 0)); } catch (e) {}
+  const store = (s) => ({ get(k) { try { return s().getItem(k); } catch (e) { return null; } }, set(k, v) { try { s().setItem(k, v); } catch (e) {} }, del(k) { try { s().removeItem(k); } catch (e) {} } });
+  const ls = store(() => localStorage), ss = store(() => sessionStorage);
+  let theme = Math.min(THEMES.length - 1, Math.max(0, +ls.get('mz-theme2') || 0));
   function setTheme(i) {
     theme = i; const t = THEMES[i][1], r = document.documentElement.style;
     Object.keys(t).forEach((k) => r.setProperty('--' + k, t[k]));
-    try { localStorage.setItem('mz-theme2', i); } catch (e) {}
+    ls.set('mz-theme2', i);
   }
   setTheme(theme);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
   const hue = (v) => Math.round(165 - (v - 1) * 140 / 11) + ';--t:' + ((v - 1) / 11).toFixed(2); // 1=ミント → 12=コーラルへ順に変わる
   const face = (v, cls) => '<span class="' + cls + ' v' + v + '" data-v="' + v + '" style="--h:' + hue(v) + '">' + v + '</span>';
-  const av = (p) => '<span class="av">' + esc(S.players[p].name[0]) + '</span>';
+  const ini = (name) => '<span class="av">' + esc(String(name)[0] || '?') + '</span>';
+  const av = (p) => ini(S.players[p].name);
+  const nameOf = (p) => (p === me ? 'あなた' : S.players[p].name);
   const RULES = '<ul><li>1〜12の札が3枚ずつ、ぜんぶで36枚。</li><li>自分の番に、札を1枚ずつめくる。めくれるのは「中央の伏せ札」か「だれかの手札のいちばん小さい札・いちばん大きい札」（自分の手札でもいい）。</li><li>同じ数字が出ているあいだは続けてめくる。3枚そろったらその3枚をもらって番が終わる。</li><li>ちがう数字が出たら、めくった札はぜんぶ元にもどって次の人の番。どこに何があったか覚えておこう。</li><li>勝ち方は3つ：<b>3セット集める</b>／<b>7をそろえる</b>／<b>足すか引くかで7になる2セット</b>（例：3と4、1と8、5と12）。</li></ul>';
 
-  function start() {
+  // ───────── 進行（ひとり遊びと、オンラインのホストが動かす） ─────────
+  const auth = () => !net || net.role === 'host';
+  const isCpu = (p) => !!(G.cpu[p] || G.sub[p]);
+  function deal(names) {
+    S = E.newGame(names);
+    // 札の番号から数字が読めないよう、番号を振りなおす（ゲストには伏せ札の数字を送らない）
+    const perm = Array.from({ length: 36 }, (_, i) => i); for (let i = 35; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [perm[i], perm[j]] = [perm[j], perm[i]]; }
+    S.players.forEach((q) => q.hand.forEach((c) => { c.id = perm[c.id]; })); S.center.forEach((c) => { c.id = perm[c.id]; });
+    mems = names.map(() => new Set()); lastAct = ''; sel = null; aim = null; oks = []; settle = false; fresh = false; busy = false; clearTimeout(vt); clearTimeout(timer);
+    G.gid = Math.random().toString(36).slice(2, 10);
+  }
+  function start() { // ひとり遊び
     const names = ['あなた'].concat(CPU.slice(0, count - 1));
-    S = E.newGame(names); mems = names.map(() => new Set()); lastAct = ''; sel = null; settle = false; flash = S.turn === 0; render(); tick();
+    me = 0; G = { cpu: names.map((_, i) => i > 0), pid: [], sub: [], gid: '' }; info = null; deal(names); flash = S.turn === me; render(); tick();
   }
   const whereOf = (a) => (a.t === 'c' ? '中央の札' : (a.p === S.turn ? '自分' : S.players[a.p].name) + 'の' + (a.end === 'lo' ? 'いちばん小さい札' : 'いちばん大きい札'));
   const shortOf = (a) => (a.t === 'c' ? '中央の札' : S.players[a.p].name + 'の' + (a.end === 'lo' ? '小' : '大'));
-  function act(a) {
-    if (!a) return;
-    sel = null; aim = null;
-    const where = shortOf(a);
-    if (!E.apply(S, S.turn, a)) return;
-    const last = S.rev[S.rev.length - 1];
-    lastAct = where + ' → ' + last.v;
-    mems.forEach((m, i) => { if (i > 0) AI.observe(m, last.id, level); });
-    // めくる動きが終わるまでは結果を出さない。返りきってひと呼吸おいてから、はずれ／そろったを見せる
-    fresh = true; settle = true; render(); clearTimeout(timer);
-    timer = setTimeout(() => { settle = false; render(); tick(); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 200 : 1200);
+  // めくる動きが終わるまでは結果を出さない。返りきってひと呼吸おいてから、はずれ／そろったを見せる
+  function visFlip(then) {
+    fresh = true; settle = true; render(); clearTimeout(vt);
+    vt = setTimeout(() => { settle = false; render(); if (then) then(); }, still() ? 200 : ms(1200));
   }
-  function tick() {
-    clearTimeout(timer);
-    if (!S) return;
-    if (S.phase === 'miss' || S.phase === 'trio') {
-      if (pace === 'auto') timer = setTimeout(next, S.phase === 'miss' ? 1900 : 1700);
-    } else if (S.phase === 'play' && S.turn !== 0) {
-      if (pace === 'step' && S.rev.length) return; // 1枚ずつOK：続きはOKを待つ
-      timer = setTimeout(cpuMove, S.rev.length ? 900 : 700);
-    }
-  }
-  // CPUも「えらぶ → めくる」の2拍にして、どの札に手をのばしたか見えるようにする
-  function cpuMove() {
-    clearTimeout(timer); if (!S || S.phase !== 'play' || S.turn === 0) return;
-    const a = AI.choose(S, S.turn, mems[S.turn], level); if (!a) return;
-    aim = JSON.stringify(a); render();
-    timer = setTimeout(() => { const m = aim; aim = null; if (m && S && S.phase === 'play' && S.turn !== 0) act(JSON.parse(m)); }, 800);
-  }
-  function next() {
-    clearTimeout(timer); if (!S || (S.phase !== 'miss' && S.phase !== 'trio')) return;
+  // 番を進める見た目：はずれた札は伏せなおし、そろった3枚は「そろえた」のわくへ飛ぶ
+  function visNext(mutate) {
     const undo = S.phase === 'miss' ? S.rev.map((x) => x.id) : [];
     const w = S.turn, ghosts = S.phase !== 'trio' ? [] : [...app.querySelectorAll('.card.rev')].map((el) => {
       const r = el.getBoundingClientRect(), g = el.cloneNode(true);
@@ -399,7 +412,7 @@ if (typeof document !== 'undefined') (() => {
       g.style.cssText += ';position:absolute;left:' + (r.left + scrollX) + 'px;top:' + (r.top + scrollY) + 'px;width:' + r.width + 'px;height:' + r.height + 'px;margin:0;z-index:7;transition:transform .6s cubic-bezier(.5,0,.6,1),opacity .6s ease-in';
       document.getElementById('fx').appendChild(g); return [g, r];
     });
-    E.apply(S, S.turn, { t: 'next' }); lastAct = ''; flash = S.phase === 'play' && S.turn === 0; render(); tick();
+    mutate(); lastAct = ''; flash = S.phase === 'play' && S.turn === me; render();
     undo.forEach((id) => { const el = app.querySelector('.card.back[data-c="' + id + '"]'); if (el) el.classList.add('unflip'); });
     if (ghosts.length) {
       const t = app.querySelector('[data-p="' + w + '"] .won'), tr = t && t.getBoundingClientRect();
@@ -410,10 +423,45 @@ if (typeof document !== 'undefined') (() => {
       setTimeout(() => ghosts.forEach(([g]) => g.remove()), 700);
     }
   }
-  // up=表向きで描く／a=タップしたときの手／mid=相手の手札のまんなか（細く重ねて見せる）
+  function doAct(seat, a) {
+    if (!S || !a || S.phase !== 'play' || seat !== S.turn) return;
+    let where; try { where = shortOf(a); } catch (e) { return; }
+    if (!E.apply(S, seat, a)) return;
+    if (seat === me) sel = null;
+    aim = null; oks = [];
+    const last = S.rev[S.rev.length - 1];
+    lastAct = where + ' → ' + last.v;
+    mems.forEach((m) => AI.observe(m, last.id, level));
+    clearTimeout(timer); pushAll(); visFlip(tick);
+  }
+  function tick() {
+    clearTimeout(timer);
+    if (!S || !auth()) return;
+    if (S.phase === 'miss' || S.phase === 'trio') {
+      if (net) checkOks(); else if (pace === 'auto') timer = setTimeout(doNext, ms(S.phase === 'miss' ? 1900 : 1700));
+    } else if (S.phase === 'over') { if (net) checkOks(); }
+    else if (isCpu(S.turn)) {
+      if (!net && pace === 'step' && S.rev.length) return; // 1枚ずつOK：続きはOKを待つ
+      timer = setTimeout(cpuMove, ms(S.rev.length ? 900 : 700));
+    }
+  }
+  // CPUも「えらぶ → めくる」の2拍にして、どの札に手をのばしたか見えるようにする
+  function cpuMove() {
+    clearTimeout(timer); if (!S || S.phase !== 'play' || !isCpu(S.turn)) return;
+    const seat = S.turn, a = AI.choose(S, seat, mems[seat], level); if (!a) return;
+    aim = JSON.stringify(a); pushAll(); render();
+    timer = setTimeout(() => { const m = aim; if (m && S && S.phase === 'play' && S.turn === seat) doAct(seat, JSON.parse(m)); }, ms(800));
+  }
+  function doNext() {
+    clearTimeout(timer); if (!S || (S.phase !== 'miss' && S.phase !== 'trio')) return;
+    oks = []; aim = null; visNext(() => E.apply(S, S.turn, { t: 'next' })); pushAll(); tick();
+  }
+
+  // ───────── 画面の部品 ─────────
+  // up=表向きで描く／mv=この札をめくる手／can=いまタップできるか／mid=相手の手札のまんなか（重なってふちだけ見える）
   function cardHtml(c, up, mv, can, mid, sz, lb) {
     const rev = E.isRev(S, c.id), last = rev && S.rev[S.rev.length - 1].id === c.id, show = up || rev, key = mv ? JSON.stringify(mv) : '', tap = can && mv;
-    const cls = (show ? 'v' + c.v : 'back') + (rev ? ' rev' : '') + (mid && !rev ? ' mid' : '') + (last ? ' last' : '') + (last && fresh ? ' new' : '') + (last && S.phase === 'miss' && S.rev.length > 1 && !settle ? ' bad' : '') + (rev && S.phase === 'trio' && !settle ? ' trio' : '') + (tap ? ' tap' : '') + (tap && key === sel ? ' sel' : '') + (key && key === aim ? ' aim' : '');
+    const cls = (show ? 'v' + c.v : 'back') + (rev ? ' rev' : '') + (mid && !rev ? ' mid' : '') + (last ? ' last' : '') + (last && fresh ? ' new' : '') + (last && S.phase === 'miss' && S.rev.length > 1 && !settle ? ' bad' : '') + (rev && S.phase === 'trio' && !settle ? ' trio' : '') + (tap ? ' tap' : '') + (tap && key === sel ? ' sel' : '') + (key && key === aimV ? ' aim' : '');
     return '<button class="card ' + cls + '" data-c="' + c.id + '" style="--h:' + hue(c.v) + (sz == null ? '' : ';--s:' + sz) + '"' + (tap ? " data-a='" + key + "'" : ' disabled') + (show && !(mid && !rev) ? ' data-v="' + c.v + '"' : '') + ' aria-label="' + (show ? c.v : '伏せ札' + (lb || '')) + '">' + (show && !(mid && !rev) ? c.v : lb ? '<span class="lb">' + lb + '</span>' : '') + '</button>';
   }
   // えらんだ札（なければ最後にめくった札）の角に、番の人のコマを置く。出はじめは席から飛んでくる
@@ -428,23 +476,21 @@ if (typeof document !== 'undefined') (() => {
     tok.style.left = tx - 12 + 'px'; tok.style.top = ty - 12 + 'px';
     const l = ln.querySelector('line'), c = ln.querySelector('circle'), from = lnEnd || [ox, oy], t0 = performance.now(), my = ++lnRun;
     l.setAttribute('x1', ox); l.setAttribute('y1', oy); c.setAttribute('cx', ox); c.setAttribute('cy', oy); ln.style.display = sv ? 'block' : 'none';
-    const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+    const st = still();
     (function step(now) { // 点線の先がピンといっしょにのびていく
       if (my !== lnRun) return;
-      const k = still ? 1 : Math.min(1, (now - t0) / 400), e = 1 - Math.pow(1 - k, 3);
+      const k = st ? 1 : Math.min(1, (now - t0) / 400), e = 1 - Math.pow(1 - k, 3);
       lnEnd = [from[0] + (tx - from[0]) * e, from[1] + (ty - from[1]) * e];
       l.setAttribute('x2', lnEnd[0]); l.setAttribute('y2', lnEnd[1]);
       if (k < 1) requestAnimationFrame(step);
     })(t0);
   }
-  // めくった札のまわりに輪がひとつ広がる（はずれは赤茶）
+  // めくった札のまわりに輪がひとつ広がる
   function burst() {
-    const el = app.querySelector('.card.last'), n = S.rev.length; if (!el || !n) return;
-    const r = el.getBoundingClientRect(), bad = false, x = r.left + r.width / 2 + scrollX, y = r.top + r.height / 2 + scrollY;
-    [['ring' + (bad ? ' bad' : ''), '']].forEach((d) => {
-      const b = document.createElement('div'); b.className = d[0]; b.textContent = d[1]; b.style.left = x + 'px'; b.style.top = y + 'px';
-      document.getElementById('fx').appendChild(b); setTimeout(() => b.remove(), 1400);
-    });
+    const el = app.querySelector('.card.last'); if (!el || !S.rev.length) return;
+    const r = el.getBoundingClientRect(), b = document.createElement('div');
+    b.className = 'ring'; b.style.left = r.left + r.width / 2 + scrollX + 'px'; b.style.top = r.top + r.height / 2 + scrollY + 'px';
+    document.getElementById('fx').appendChild(b); setTimeout(() => b.remove(), 1400);
   }
   function pipsHtml() {
     return '<div class="pips" aria-label="この番でめくった数字">' + [0, 1, 2].map((i) => { const r = S.rev[i]; return r ? '<span class="pip' + (fresh && i === S.rev.length - 1 ? ' new' : '') + (S.phase === 'miss' && i === S.rev.length - 1 && i > 0 && !settle ? ' bad' : '') + '" style="--h:' + hue(r.v) + '">' + r.v + '</span>' : '<span class="pip empty"></span>'; }).join('') + '</div>';
@@ -456,58 +502,63 @@ if (typeof document !== 'undefined') (() => {
     const s = sets[0], ns = [7, 7 - s, s + 7, s - 7].filter((n, i, a) => n >= 1 && n <= 12 && n !== s && a.indexOf(n) === i);
     return ns.join('か') + ' でも勝ち';
   }
+  const waiting = () => S.phase === 'miss' || S.phase === 'trio' || S.phase === 'over';
+  const offline = (p) => !!(info && info[p] && !info[p].conn);
   function seatHtml(p, kind) {
-    const q = S.players[p], mine = S.phase === 'play' && S.turn === 0, on = S.turn === p && S.phase !== 'over';
+    const q = S.players[p], mine = S.phase === 'play' && S.turn === me && !settle && !busy, on = S.turn === p && S.phase !== 'over';
     const lo = E.endCard(S, p, 'lo'), hi = E.endCard(S, p, 'hi');
     const cards = q.hand.map((c, i) => {
       const isLo = lo && c.id === lo.id, isHi = hi && c.id === hi.id;
       const a = isLo ? { t: 'h', p, end: 'lo' } : isHi ? { t: 'h', p, end: 'hi' } : null;
-      if (p === 0) return cardHtml(c, true, a, mine, false);
+      if (p === me) return cardHtml(c, true, a, mine, false);
       return cardHtml(c, false, a, mine, !isLo && !isHi, q.hand.length > 1 ? (i / (q.hand.length - 1)).toFixed(2) : 0.5, isLo && isHi ? '' : isLo ? '小' : isHi ? '大' : '');
     }).join('');
     const sets = '<div class="won"><span class="wl">そろえた</span>' + [0, 1, 2].map((i) => (q.sets[i] != null ? face(q.sets[i], 'set') : '<span class="set none"></span>')).join('') + '</div>';
+    const tag = (offline(p) ? '<span class="reach">切断</span>' : '') + (net && waiting() && !settle && oks.indexOf(p) >= 0 ? '<span class="okd">OK</span>' : '');
     const cls = 'seat' + (on ? ' turn' : ' rest');
-    if (kind === 'me') return '<div data-p="' + p + '" class="' + cls + ' me"><div class="who">' + av(p) + '<span class="nm">あなた</span>' + sets + '<span class="hint">' + hintOf(q.sets) + '</span></div>' +
+    if (kind === 'me') return '<div data-p="' + p + '" class="' + cls + ' me"><div class="who">' + av(p) + '<span class="nm">あなた</span>' + tag + sets + '<span class="hint">' + hintOf(q.sets) + '</span></div>' +
       (q.hand.length ? '<div class="ends"><span>◀ 小さい</span><span>手札</span><span>大きい ▶</span></div><div class="hand' + (q.hand.length > 7 ? ' many' : '') + '">' + cards + '</div>' : '<div class="end">手札なし</div>') + '</div>';
-    const who = '<div class="who">' + av(p) + '<span class="nm">' + esc(q.name) + '</span>' + (q.sets.length >= 2 ? '<span class="reach">あと1</span>' : '') + '</div>';
+    const who = '<div class="who">' + av(p) + '<span class="nm">' + esc(q.name) + '</span>' + (q.sets.length >= 2 ? '<span class="reach">あと1</span>' : '') + tag + '</div>';
     const none = '<span class="end">手札なし</span>';
     if (kind === 'top') return '<div data-p="' + p + '" class="' + cls + ' opp topseat">' + who + sets + '<div class="hhand">' + (q.hand.length ? cards : none) + '</div></div>';
     return '<div data-p="' + p + '" class="' + cls + ' opp side">' + who + sets + '<div class="vhand">' + (q.hand.length ? cards : none) + '</div></div>';
   }
   function statusHtml() {
-    const who = S.players[S.turn].name, me = S.turn === 0, subj = me ? 'あなた' : who;
-    if (settle) return '<div class="status' + (me ? ' mine' : '') + '">' + av(S.turn) + '<div><div class="t">' + (me ? 'あなたの番' : esc(who) + ' の番') + '</div><small>めくっています…</small></div></div>';
+    const who = S.players[S.turn].name, my = S.turn === me, subj = my ? 'あなた' : who;
+    let aimTxt = ''; if (aimV) { try { aimTxt = shortOf(JSON.parse(aimV)) + ' をえらんだ'; } catch (e) {} }
+    if (settle) return '<div class="status' + (my ? ' mine' : '') + '">' + av(S.turn) + '<div><div class="t">' + (my ? 'あなたの番' : esc(who) + ' の番') + '</div><small>めくっています…</small></div></div>';
     if (S.phase === 'miss') return '<div class="status miss">' + av(S.turn) + '<div><div class="t">' + esc(subj) + '：はずれ</div><small>札は伏せてもどる</small></div></div>';
     if (S.phase === 'trio') return '<div class="status hit">' + av(S.turn) + '<div><div class="t">' + S.rev[0].v + ' がそろった！</div><small>3枚もらって番はおしまい</small></div></div>';
-    if (me) return '<div class="status mine">' + av(0) + '<div><div class="t">あなたの番</div><small>' + (S.rev.length ? S.rev[0].v + ' をあと' + (3 - S.rev.length) + '枚さがそう' : '光っている札を1枚えらぼう') + '</small></div></div>';
-    return '<div class="status">' + av(S.turn) + '<div><div class="t">' + esc(who) + ' の番</div><small>' + (aim ? esc(shortOf(JSON.parse(aim))) + ' をえらんだ' : lastAct ? esc(lastAct) : '考え中…') + '</small></div></div>';
+    if (my) return '<div class="status mine">' + av(me) + '<div><div class="t">あなたの番</div><small>' + (S.rev.length ? S.rev[0].v + ' をあと' + (3 - S.rev.length) + '枚さがそう' : '光っている札を1枚えらぼう') + '</small></div></div>';
+    return '<div class="status">' + av(S.turn) + '<div><div class="t">' + esc(who) + ' の番</div><small>' + (offline(S.turn) ? 'つなぎ直し中…' : aimTxt ? esc(aimTxt) : lastAct ? esc(lastAct) : '考え中…') + '</small></div></div>';
   }
-  // いまの番でめくった札を3つのわくに並べる（どこから出たかも添える）
-  function trayHtml() {
-    const slots = [0, 1, 2].map((i) => {
-      const r = S.rev[i];
-      if (!r) return '<div class="slot"><span class="card empty">' + (S.rev.length && S.phase === 'play' ? S.rev[0].v : '?') + '</span><span>&nbsp;</span></div>';
-      return '<div class="slot">' + face(r.v, 'card' + (S.phase === 'miss' && i === S.rev.length - 1 && i > 0 ? ' rev bad' : '')) + '<span>' + (r.src.t === 'c' ? '中央' : esc(S.players[r.src.p].name)) + '</span></div>';
-    }).join('');
-    return '<div class="tray' + (S.phase === 'miss' ? ' miss' : S.phase === 'trio' ? ' hit' : '') + '"><span class="cap">この番でめくった札</span>' + slots + '</div>';
-  }
+  const humans = () => S.players.map((_, i) => i).filter((i) => (info ? !info[i].cpu && info[i].conn : i === me));
+  const okCount = () => { const h = humans(); return h.filter((i) => oks.indexOf(i) >= 0).length + '/' + h.length; };
   function barHtml(mine) {
-    const nx = S.players[(S.turn + 1) % S.players.length].name, who = S.players[S.turn].name;
+    const nx = nameOf((S.turn + 1) % S.players.length), who = S.players[S.turn].name;
     const go = (g, t) => '<button class="btn go" data-go="' + g + '">' + t + '</button>', wait = (t) => '<button class="btn wait" disabled>' + t + '</button>';
     let b;
     if (settle) b = wait('めくっています…');
-    else if (S.phase === 'miss' || S.phase === 'trio') b = pace === 'auto' ? wait('次は ' + esc(nx) + ' の番…') : go('next', 'OK（次は ' + esc(nx) + ' の番）');
+    else if (S.phase === 'miss' || S.phase === 'trio') {
+      if (net) b = oks.indexOf(me) < 0 ? go('ok', 'OK（次は ' + esc(nx) + ' の番）') : wait('みんなのOKを待っています（' + okCount() + '）');
+      else b = pace === 'auto' ? wait('次は ' + esc(nx) + ' の番…') : go('next', 'OK（次は ' + esc(nx) + ' の番）');
+    }
     else if (mine) b = sel ? go('open', 'めくる（' + esc(whereOf(JSON.parse(sel))) + '）') : wait('札をえらぶと、ここに「めくる」が出ます');
-    else if (pace === 'step' && S.rev.length) b = go('step', 'OK（' + esc(who) + ' の続きを見る）');
+    else if (S.turn === me) b = wait('めくっています…');
+    else if (net && offline(S.turn)) b = net.role === 'host' ? go('sub', esc(who) + ' の代わりにCPUが進める') : wait(esc(who) + ' がつなぎ直し中…');
+    else if (!net && pace === 'step' && S.rev.length) b = go('step', 'OK（' + esc(who) + ' の続きを見る）');
     else b = wait('見ているだけ ・ ' + esc(who) + ' がめくっています…');
     return '<div class="okbar">' + b + '</div>';
   }
   function overHtml() {
     const why = { seven: '7をそろえた', link: '足すか引くかで7になる2セット', three: '3セット集めた', count: 'セットの数がいちばん多い' }[S.reason];
-    const head = S.winner < 0 ? '引き分け' : S.winner === 0 ? 'あなたの勝ち！' : esc(S.players[S.winner].name) + ' の勝ち';
+    const head = S.winner < 0 ? '引き分け' : S.winner === me ? 'あなたの勝ち！' : esc(S.players[S.winner].name) + ' の勝ち';
+    let btn;
+    if (!net) btn = '<button class="btn go" data-go="start">もう一度</button><button class="btn" data-go="home">人数と強さを変える</button>';
+    else btn = (oks.indexOf(me) < 0 ? '<button class="btn go" data-go="ok">もう一度</button>' : '<button class="btn wait" disabled>みんなの「もう一度」を待っています（' + okCount() + '）</button>') +
+      (net.role === 'host' ? '<button class="btn" data-go="tolobby">待合室にもどる（人数を変える）</button>' : '') + '<button class="btn" data-go="home">部屋を出る</button>';
     return '<div class="over"><div class="box"><h2>' + head + '</h2><p class="lead">' + (S.winner < 0 ? 'セットの数が並びました' : why) + '</p>' +
-      S.players.map((q, i) => '<div class="res' + (i === S.winner ? ' win' : '') + '">' + av(i) + '<b>' + esc(q.name) + '</b><span class="sets">' + (q.sets.map((v) => face(v, 'set')).join('') || '<span class="lead">なし</span>') + '</span></div>').join('') +
-      '<button class="btn go" data-go="start">もう一度</button><button class="btn" data-go="home">人数と強さを変える</button></div></div>';
+      S.players.map((q, i) => '<div class="res' + (i === S.winner ? ' win' : '') + '">' + av(i) + '<b>' + esc(q.name) + '</b>' + (net && oks.indexOf(i) >= 0 ? '<span class="okd">OK</span>' : '') + '<span class="sets">' + (q.sets.map((v) => face(v, 'set')).join('') || '<span class="lead">なし</span>') + '</span></div>').join('') + btn + '</div></div>';
   }
   function homeHtml() {
     const m = (a) => '<span class="mini">' + a.map((v) => (v ? face(v, 'card') : '<span class="card back"></span>')).join('') + '</span>';
@@ -517,50 +568,301 @@ if (typeof document !== 'undefined') (() => {
       '<div class="lab">CPUの強さ（覚えのよさ）</div><div class="row">' + LV.map((s, i) => '<button class="btn' + (i === level ? ' on' : '') + '" data-lv="' + i + '">' + s + '</button>').join('') + '</div>' +
       '<div class="lab">進み方（相手の番をどこで止めるか）</div><div class="row">' + [['step', '1枚ずつOK'], ['turn', '番ごとにOK'], ['auto', '自動']].map((x) => '<button class="btn' + (pace === x[0] ? ' on' : '') + '" data-pace="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
       '<div class="lab">色あい（遊んでいる途中でも右上で変えられる）</div><div class="row">' + THEMES.map((t, i) => '<button class="btn' + (i === theme ? ' on' : '') + '" data-th="' + i + '">' + t[0] + '</button>').join('') + '</div>' +
-      '<button class="btn go" data-go="start" style="margin-top:8px">はじめる</button><details class="rules"><summary>くわしいルール</summary>' + RULES + '</details>';
+      '<button class="btn go" data-go="start" style="margin-top:8px">ひとりで はじめる（CPUと対戦）</button>' +
+      '<div class="lab">友達とオンラインで遊ぶ（2〜6人・合言葉は6〜12文字）</div><div class="row"><input class="inp" id="rm" value="' + esc(roomDraft) + '" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="合言葉"><button class="btn" data-go="online">部屋に入る</button></div>' +
+      (homeMsg ? '<p class="netbar">' + esc(homeMsg) + '</p>' : '') +
+      '<details class="rules"><summary>くわしいルール</summary>' + RULES + '</details>';
+  }
+  function netbarHtml() {
+    if (!net || net.status !== 'down') return '';
+    return '<div class="netbar">通信が切れました。つなぎ直しています…（<span id="netsec">' + Math.round((Date.now() - net.downAt) / 1000) + '</span>秒）</div>';
+  }
+  const leaveHtml = () => '<div class="over"><div class="box"><h2>部屋を出る？</h2><p class="lead">' + (net.role === 'host' ? 'あなたがこの部屋のホストです。出ると、みんなの対戦が止まります。' : '出ても、同じリンクを開けばこの部屋にもどれます。') + '</p><button class="btn go" data-go="stay">出ない</button><button class="btn" data-go="leave">出る</button></div></div>';
+  function lobbyHtml() {
+    const link = location.origin + location.pathname + '?room=' + net.room;
+    let h = '<div class="top"><b>みつぞろい</b><button class="btn" data-go="theme">色：' + THEMES[theme][0] + '</button><button class="btn" data-go="home">出る</button></div><h2>友達と対戦</h2>' + netbarHtml();
+    if (net.err) return h + '<p class="netbar">' + esc(net.err) + '</p><button class="btn go" data-go="retry">もう一度つなぐ</button>';
+    h += '<div class="room"><span class="lab">合言葉</span><b class="code">' + esc(net.room) + '</b><button class="btn" data-go="copy">' + (copied === 'ok' ? 'コピーした' : 'リンクをコピー') + '</button></div>' +
+      '<p class="link">' + esc(link) + '</p><p class="lead small">' + (copied === 'ng' ? 'コピーできませんでした。上のリンクを長押しでコピーして送ってください。' : 'このリンクを友達に送ると、同じ部屋に集まれます。') + '</p>';
+    if (!lobby) return h + '<p class="lead">' + (net.role === 'guest' ? 'ホストにつないでいます…' : '部屋をさがしています…') + '</p>' + (showLeave ? leaveHtml() : '');
+    const host = net.role === 'host', lb = host ? lobbyView(0) : lobby, hn = lb.players.filter((x) => x.conn).length, tot = hn + lb.cpus, my = lb.players[lb.you] || {};
+    h += '<div class="lab">あなたの名前</div><div class="row"><input class="inp" id="nm" value="' + esc(myName) + '" maxlength="8" placeholder="なまえ" autocomplete="off" aria-label="あなたの名前"></div>' +
+      '<div class="lab">集まった人（' + hn + '人）</div><div class="plist">' + lb.players.map((x, i) => '<div class="res">' + ini(x.name) + '<b>' + esc(x.name) + '</b>' + (i === lb.you ? '<span class="lead small">あなた</span>' : '') + (x.host ? '<span class="lead small">ホスト</span>' : '') +
+        '<span class="sets">' + (!x.conn ? '<span class="reach">切断</span>' : x.host || x.ready ? '<span class="okd">準備OK</span>' : '<span class="lead small">準備中…</span>') + '</span></div>').join('') +
+      (lb.cpus ? '<div class="res">' + ini('C') + '<b>CPU × ' + lb.cpus + '</b><span class="sets"><span class="lead small">' + LV[lb.level] + '</span></span></div>' : '') + '</div>';
+    if (host) {
+      const opts = [0, 1, 2, 3, 4].filter((n) => hn + n >= 3 && hn + n <= 6), notReady = lb.players.filter((x) => x.conn && !x.host && !x.ready).length;
+      h += '<div class="lab">CPUを何人まぜるか（ぜんぶで3〜6人）</div><div class="row">' + opts.map((n) => '<button class="btn' + (n === lb.cpus ? ' on' : '') + '" data-cp="' + n + '">' + (n ? 'CPU ' + n + '人' : 'なし') + '</button>').join('') + '</div>' +
+        (lb.cpus ? '<div class="lab">CPUの強さ</div><div class="row">' + LV.map((s, i) => '<button class="btn' + (i === lb.level ? ' on' : '') + '" data-clv="' + i + '">' + s + '</button>').join('') + '</div>' : '') +
+        (notReady ? '<button class="btn wait" disabled style="margin-top:8px">準備OKを待っています（あと' + notReady + '人）</button>' : tot < 3 || tot > 6 ? '<button class="btn wait" disabled style="margin-top:8px">ぜんぶで3〜6人にしてください</button>' : '<button class="btn go" data-go="begin" style="margin-top:8px">' + tot + '人ではじめる</button>');
+    } else {
+      h += my.ready ? '<button class="btn wait" disabled style="margin-top:8px">ホストがはじめるのを待っています…</button><button class="btn" data-go="unready">準備OKを取り消す</button>' : '<button class="btn go" data-go="ready" style="margin-top:8px">準備OK</button>';
+    }
+    return h + (showLeave ? leaveHtml() : '');
   }
   function render() {
-    if (!S) { app.innerHTML = homeHtml(); app.classList.remove('picked', 'watch'); placeTok(); return; }
-    const mine = S.phase === 'play' && S.turn === 0 && !settle, myTurn = S.turn === 0 && (S.phase === 'play' || settle), wasFresh = fresh;
-    const k = S.players.length - 1, L = { 2: [[1], [], [2]], 3: [[1], [2], [3]], 4: [[1], [2, 3], [4]], 5: [[1], [2, 3, 4], [5]] }[k];
+    document.documentElement.classList.toggle('ingame', !!(net && S));
+    if (!S) {
+      const f = document.activeElement, keep = f && (f.id === 'nm' || f.id === 'rm') ? [f.id, f.value, f.selectionStart] : null;
+      app.innerHTML = net ? lobbyHtml() : homeHtml(); app.classList.remove('picked', 'watch'); placeTok();
+      if (keep) { const el = document.getElementById(keep[0]); if (el) { el.value = keep[1]; el.focus(); try { el.setSelectionRange(keep[2], keep[2]); } catch (e) {} } }
+      return;
+    }
+    if (auth() && net) info = infoArr();
+    aimV = S.turn === me ? null : aim;
+    const mine = S.phase === 'play' && S.turn === me && !settle && !busy, myTurn = S.turn === me && (S.phase === 'play' || settle), wasFresh = fresh;
+    const n = S.players.length, k = n - 1, L = { 2: [[1], [], [2]], 3: [[1], [2], [3]], 4: [[1], [2, 3], [4]], 5: [[1], [2, 3, 4], [5]] }[k].map((a) => a.map((j) => (me + j) % n)); // 自分から見て時計回りに並べる
     const cols = S.center.length === 8 ? 4 : 3;
-    let h = '<div class="top"><b>みつぞろい</b><button class="btn" data-go="theme">色：' + THEMES[theme][0] + '</button><button class="btn" data-go="rules">ルール</button><button class="btn" data-go="home">やめる</button></div>' + statusHtml().replace(/<\/div>$/, pipsHtml() + '</div>');
+    let h = '<div class="top"><b>みつぞろい</b><button class="btn" data-go="theme">色：' + THEMES[theme][0] + '</button><button class="btn" data-go="rules">ルール</button><button class="btn" data-go="home">やめる</button></div>' + netbarHtml() + statusHtml().replace(/<\/div>$/, pipsHtml() + '</div>');
     if (L[1].length) h += '<div class="tops' + (L[1].length > 1 ? ' multi' : '') + '">' + L[1].map((p) => seatHtml(p, 'top')).join('') + '</div>';
     h += '<div class="table"><div class="tl">' + L[0].map((p) => seatHtml(p, 'side')).join('') + '</div><div class="center">' +
-      '<div class="grid" style="grid-template-columns:repeat(' + cols + ',minmax(0,48px))">' + S.center.map((c, i) => (c ? cardHtml(c, false, E.isRev(S, c.id) ? null : { t: 'c', i }, mine) : '<span class="card gone"></span>')).join('') + '</div></div><div class="tr">' + L[2].map((p) => seatHtml(p, 'side')).join('') + '</div></div>' + seatHtml(0, 'me');
+      '<div class="grid" style="grid-template-columns:repeat(' + cols + ',minmax(0,48px))">' + S.center.map((c, i) => (c ? cardHtml(c, false, E.isRev(S, c.id) ? null : { t: 'c', i }, mine) : '<span class="card gone"></span>')).join('') + '</div></div><div class="tr">' + L[2].map((p) => seatHtml(p, 'side')).join('') + '</div></div>' + seatHtml(me, 'me');
     if (myTurn) h += '<div class="frame"></div>';
     if (S.phase !== 'over') h += barHtml(mine);
     if (flash && S.phase === 'play') h += '<div class="toast">あなたの番！</div>';
     flash = false; fresh = false;
-    if (S.phase === 'over') h += overHtml();
+    if (showLeave) h += leaveHtml();
+    else if (S.phase === 'over') h += overHtml();
     else if (showRules) h += '<div class="over"><div class="box"><h2>ルール</h2>' + RULES + '<button class="btn go" data-go="close">とじる</button></div></div>';
     const was = new Map(); app.querySelectorAll('.card[data-c]').forEach((el) => was.set(el.dataset.c, el.getBoundingClientRect()));
     app.innerHTML = h; app.classList.toggle('picked', !!(mine && sel)); app.classList.toggle('watch', !myTurn); placeTok(); if (wasFresh) burst();
-    if (was.size && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+    if (was.size && !still()) {
       const moves = []; // 先に全部測ってから動かす（測定に動きが混ざらないように）
       app.querySelectorAll('.card[data-c]').forEach((el) => { const a = was.get(el.dataset.c); if (!a) return; const b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top; if (Math.abs(dx) + Math.abs(dy) > 1.5) moves.push([el, dx, dy]); });
       moves.forEach(([el, dx, dy]) => { try { el.animate([{ translate: dx + 'px ' + dy + 'px' }, { translate: '0 0' }], { duration: 380, easing: 'cubic-bezier(.3,.9,.4,1)' }); } catch (e) {} });
     }
   }
+
+  // ───────── オンライン（合言葉の部屋・つなぎ直し） ─────────
+  // 自前のサーバーは使わず、PeerJS で端末どうしを直接つなぐ。部屋を作った人（ホスト）の端末が盤面を持ち、
+  // ほかの人には「その人に見える分」だけを毎回送る。切れても、つなぎ直せば最新の盤面を受け取るだけで元にもどる。
+  const PROTO = 1, PREFIX = 'mitsuzoroi-v1-', ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const T = FAST ? { retry: 300, open: 1500, dead: 1300, beat: 300, meet: 30000 } : { retry: 2000, open: 8000, dead: 16000, beat: 1000, meet: 300000 };
+  const rid = (n) => Array.from({ length: n }, () => ABC[Math.floor(Math.random() * ABC.length)]).join('');
+  const cleanRoom = (s) => String(s || '').toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 12);
+  const cleanName = (s) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 8);
+  const myPid = ss.get('mz-pid') || ls.get('mz-pid') || (() => { const v = rid(12); ls.set('mz-pid', v); return v; })();
+  let myName = cleanName(ss.get('mz-name') || ls.get('mz-name') || ''), roomDraft = cleanRoom(ls.get('mz-room')) || rid(6), homeMsg = '';
+  const nm = () => myName || 'プレイヤー';
+  let peerLoad = null;
+  const loadPeer = () => peerLoad || (peerLoad = new Promise((ok, ng) => {
+    if (window.Peer) return ok();
+    const s = document.createElement('script'); s.src = 'vendor/peerjs.min.js'; s.onload = () => (window.Peer ? ok() : ng()); s.onerror = () => { peerLoad = null; ng(); }; document.head.appendChild(s);
+  }));
+  function enterRoom(room) {
+    dropNet();
+    net = { room, role: ss.get('mz-role-' + room) === 'guest' ? 'guest' : null, status: 'meeting', t0: Date.now(), conns: new Map(), err: '', downAt: 0 };
+    ls.set('mz-room', room); roomDraft = room; try { history.replaceState(null, '', location.pathname + '?room=' + room); } catch (e) {}
+    S = null; lobby = null; copied = ''; showLeave = false; render();
+    const n = net;
+    loadPeer().then(() => { if (net === n) meet(n); }, () => { if (net === n) { n.err = 'このページではオンライン対戦の部品を読み込めませんでした。GitHubで公開したページから開いてください。'; render(); } });
+  }
+  function dropNet() {
+    const n = net; net = null; clearInterval(beat); clearTimeout(timer); clearTimeout(vt);
+    if (n) { try { n.conn && n.conn.close(); } catch (e) {} try { n.peer && n.peer.destroy(); } catch (e) {} }
+    lobby = null; info = null; oks = []; busy = false; settle = false;
+  }
+  function leave() {
+    const n = net; if (n) { ss.del('mz-role-' + n.room); if (n.role === 'host') ls.del('mz-host'); }
+    dropNet(); S = null; aim = null; sel = null; showLeave = false; showRules = false;
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    render();
+  }
+  // 先に来た人が部屋を作り、あとから来た人が入る。どちらになるかは自動で決まる
+  function meet(n) {
+    if (net !== n || n.err || n.status !== 'meeting') return;
+    const again = (ms) => setTimeout(() => { if (net !== n || n.status !== 'meeting') return; if (Date.now() - n.t0 > T.meet) { n.err = '相手が見つからないまま時間切れになりました。'; render(); } else meet(n); }, ms);
+    if (n.role === 'guest') return joinAs(n, again);
+    const p = new Peer(PREFIX + n.room, { debug: 0 }); let done = false;
+    p.on('open', () => { if (done) return; done = true; if (net !== n) { try { p.destroy(); } catch (e) {} return; } beHost(n, p); });
+    p.on('error', (e) => { if (done) return; done = true; try { p.destroy(); } catch (x) {} if (net !== n) return; if (e && e.type === 'unavailable-id') joinAs(n, again); else again(T.retry); });
+  }
+  function joinAs(n, fail) {
+    const p = new Peer({ debug: 0 }); let done = false;
+    const bad = () => { if (done) return; done = true; clearTimeout(to); try { p.destroy(); } catch (x) {} if (net === n) fail(T.retry); };
+    const to = setTimeout(bad, T.open);
+    p.on('error', bad);
+    p.on('open', () => {
+      if (done) return; if (net !== n) return bad();
+      const c = p.connect(PREFIX + n.room, { reliable: true, serialization: 'json' });
+      c.on('open', () => { if (done) return; if (net !== n) return bad(); done = true; clearTimeout(to); beGuest(n, p, c); });
+      c.on('error', bad);
+    });
+  }
+  function startBeat() {
+    clearInterval(beat);
+    beat = setInterval(() => {
+      const n = net, now = Date.now(); if (!n) return clearInterval(beat);
+      if (n.role === 'host') n.conns.forEach((c) => { if (now - c.last > T.dead || !c.open) hostDrop(c, true); else { try { c.send({ t: 'ping' }); } catch (e) {} } });
+      else if (n.status === 'up') { const c = n.conn; if (!c || !c.open || now - c.last > T.dead) guestDown(); else { try { c.send({ t: 'ping' }); } catch (e) {} } }
+      const el = document.getElementById('netsec'); if (el && n.downAt) el.textContent = Math.round((now - n.downAt) / 1000);
+    }, T.beat);
+  }
+  const send = (m) => { const c = net && net.conn; if (c && c.open) { try { c.send(m); } catch (e) {} } };
+
+  // ── ホスト側 ──
+  function beHost(n, p) {
+    n.role = 'host'; n.peer = p; n.status = 'up'; ss.set('mz-role-' + n.room, 'host'); wireHost(n, p);
+    let sv = null; try { sv = JSON.parse(ls.get('mz-host') || 'null'); } catch (e) {}
+    if (sv && sv.room === n.room && Date.now() - sv.ts < 6 * 3600e3 && sv.lobby) { // 読み込み直したホストは、覚えておいた部屋と盤面にもどる
+      lobby = sv.lobby; level = sv.level; const hp = lobby.players.find((x) => x.pid === myPid); if (hp) hp.name = nm();
+      if (sv.S && sv.G && sv.G.pid.indexOf(myPid) >= 0) { S = sv.S; G = sv.G; me = G.pid.indexOf(myPid); mems = sv.mems.map((a) => new Set(a)); oks = sv.oks || []; lastAct = sv.lastAct || ''; aim = null; sel = null; settle = false; }
+    }
+    if (!lobby) lobby = { players: [{ pid: myPid, name: nm(), ready: true }], cpus: 2, level: 1 };
+    startBeat(); render(); if (S) tick();
+  }
+  function wireHost(n, p) {
+    p.on('connection', (c) => {
+      c.last = Date.now();
+      c.on('data', (d) => { c.last = Date.now(); if (net === n) hostMsg(c, d); });
+      c.on('close', () => hostDrop(c)); c.on('error', () => hostDrop(c));
+    });
+    p.on('disconnected', () => setTimeout(() => { if (net === n && n.peer === p && !p.destroyed) { try { p.reconnect(); } catch (e) {} } }, T.retry));
+    p.on('close', () => { // 自分の接続口が壊れたら、同じ合言葉で作りなおす
+      if (net !== n || n.peer !== p) return;
+      (function re() { setTimeout(() => { if (net !== n) return; const q = new Peer(PREFIX + n.room, { debug: 0 }); let ok = false; q.on('open', () => { ok = true; n.peer = q; wireHost(n, q); }); q.on('error', () => { if (!ok) { try { q.destroy(); } catch (e) {} re(); } }); }, T.retry); })();
+    });
+  }
+  const connOf = (pid) => { const c = net && net.conns.get(pid); return !!(c && c.open); };
+  const lobbyView = (you) => ({ t: 'lobby', you, cpus: lobby.cpus, level: lobby.level, players: lobby.players.map((x) => ({ name: x.name, ready: x.ready, host: x.pid === myPid, conn: x.pid === myPid || connOf(x.pid) })) });
+  const infoArr = () => S.players.map((_, i) => ({ cpu: !!G.cpu[i], sub: !!G.sub[i], conn: !!G.cpu[i] || i === me || connOf(G.pid[i]) }));
+  // その席の人に見える盤面だけを作る（ほかの人の手札と伏せ札の数字は 0 にして送る）
+  const view = (seat) => ({ players: S.players.map((q, i) => ({ name: q.name, sets: q.sets, hand: q.hand.map((c) => ({ id: c.id, v: i === seat || E.isRev(S, c.id) ? c.v : 0 })) })), center: S.center.map((c) => (c ? { id: c.id, v: E.isRev(S, c.id) ? c.v : 0 } : null)), turn: S.turn, rev: S.rev, phase: S.phase, winner: S.winner, reason: S.reason });
+  function fixCpus() { const hn = lobby.players.filter((x) => x.pid === myPid || connOf(x.pid)).length; lobby.cpus = Math.max(Math.max(0, 3 - hn), Math.min(lobby.cpus, 6 - hn)); }
+  function pushAll() {
+    if (!net || net.role !== 'host' || !lobby) return;
+    ls.set('mz-host', JSON.stringify({ room: net.room, ts: Date.now(), lobby, level, S, G, mems: mems.map((m) => [...m]), oks, lastAct }));
+    if (!S) { fixCpus(); lobby.players.forEach((x, i) => { const c = net.conns.get(x.pid); if (c && c.open) { try { c.send(lobbyView(i)); } catch (e) {} } }); return; }
+    const inf = infoArr(), a = S.turn === me ? sel : aim;
+    G.pid.forEach((pid, seat) => { const c = pid && net.conns.get(pid); if (c && c.open) { try { c.send({ t: 'state', gid: G.gid, S: view(seat), me: seat, aim: a, oks, info: inf, lastAct }); } catch (e) {} } });
+  }
+  function hostMsg(c, d) {
+    if (!d || d.t === 'ping' || !lobby) return;
+    if (d.t === 'hello') {
+      if (d.proto !== PROTO) { try { c.send({ t: 'no', why: 'ver' }); } catch (e) {} return; }
+      const pid = String(d.pid || '').slice(0, 24), known = lobby.players.find((x) => x.pid === pid);
+      if (!pid || pid === myPid) { try { c.send({ t: 'no', why: 'same' }); } catch (e) {} return; }
+      if (S && G.pid.indexOf(pid) < 0) { try { c.send({ t: 'no', why: 'busy' }); } catch (e) {} return; }
+      if (!S && !known && lobby.players.length >= 6) { try { c.send({ t: 'no', why: 'full' }); } catch (e) {} return; }
+      const old = net.conns.get(pid); c.pid = pid; net.conns.set(pid, c); if (old && old !== c) { try { old.close(); } catch (e) {} }
+      if (known) known.name = cleanName(d.name) || known.name; else lobby.players.push({ pid, name: cleanName(d.name) || 'プレイヤー', ready: false });
+      if (S) G.sub[G.pid.indexOf(pid)] = false;
+      pushAll(); render(); if (S && !settle && S.phase !== 'play') tick();
+      return;
+    }
+    const pid = c.pid, pl = lobby.players.find((x) => x.pid === pid); if (!pl || net.conns.get(pid) !== c) return;
+    if (!S) {
+      if (d.t === 'ready') pl.ready = !!d.on; else if (d.t === 'name') pl.name = cleanName(d.name) || pl.name; else return;
+      pushAll(); render(); return;
+    }
+    const seat = G.pid.indexOf(pid); if (seat < 0) return;
+    if (d.t === 'act') doAct(seat, d.a);
+    else if (d.t === 'ok') addOk(seat);
+    else if (d.t === 'sel' && seat === S.turn && S.phase === 'play') { // えらんでいる札をみんなに見せる（めくれる札かどうかはここで確かめる）
+      const ok = typeof d.a === 'string' && E.moves(S).some((m) => JSON.stringify(m.t === 'c' ? { t: 'c', i: m.i } : { t: 'h', p: m.p, end: m.end }) === d.a);
+      aim = ok ? d.a : null; pushAll(); render();
+    }
+  }
+  function hostDrop(c, force) {
+    if (!net || net.role !== 'host' || net.conns.get(c.pid) !== c) return;
+    net.conns.delete(c.pid); if (force) { try { c.close(); } catch (e) {} }
+    if (S && c.pid && G.pid[S.turn] === c.pid) aim = null;
+    pushAll(); render(); if (S && !settle && S.phase !== 'play') tick();
+  }
+  function addOk(seat) { if (!S || !waiting() || oks.indexOf(seat) >= 0) return; oks.push(seat); pushAll(); render(); if (!settle) checkOks(); }
+  function checkOks() { // つながっている人が全員押したら進む（切れている人は待たない）
+    if (!S || !net || net.role !== 'host' || !waiting()) return;
+    const hs = S.players.map((_, i) => i).filter((i) => !G.cpu[i] && (i === me || connOf(G.pid[i])));
+    if (!hs.every((i) => oks.indexOf(i) >= 0)) return;
+    if (S.phase === 'over') { deal(S.players.map((q) => q.name)); G.sub = []; flash = S.turn === me; pushAll(); render(); tick(); } else doNext();
+  }
+  function begin() { // 待合室から対戦をはじめる
+    lobby.players = lobby.players.filter((x) => x.pid === myPid || connOf(x.pid)); fixCpus();
+    const hs = lobby.players, n = hs.length + lobby.cpus; if (n < 3 || n > 6 || hs.some((x) => x.pid !== myPid && !x.ready)) return render();
+    const used = {}, names = hs.map((x) => { let s = x.name, k = 2; while (used[s]) s = x.name.slice(0, 7) + k++; used[s] = 1; return s; }).concat(CPU.filter((s) => !used[s]).slice(0, lobby.cpus));
+    level = lobby.level; me = 0; G = { cpu: names.map((_, i) => i >= hs.length), pid: names.map((_, i) => (i < hs.length ? hs[i].pid : null)), sub: [], gid: '' };
+    deal(names); flash = S.turn === me; pushAll(); render(); tick();
+  }
+
+  // ── ゲスト側 ──
+  function beGuest(n, p, c) {
+    n.role = 'guest'; n.peer = p; n.conn = c; n.status = 'up'; n.downAt = 0; ss.set('mz-role-' + n.room, 'guest'); c.last = Date.now();
+    c.on('data', (d) => { c.last = Date.now(); if (net === n && n.conn === c) guestMsg(n, d); });
+    c.on('close', () => { if (net === n && n.conn === c) guestDown(); });
+    try { c.send({ t: 'hello', proto: PROTO, pid: myPid, name: nm() }); } catch (e) {}
+    startBeat(); render();
+  }
+  function guestDown() { // 切れても対戦は終わらせない。同じ部屋へつなぎ直しつづける
+    const n = net; if (!n || n.role !== 'guest' || n.status !== 'up') return;
+    n.status = 'down'; n.downAt = Date.now(); busy = false;
+    try { n.conn && n.conn.close(); } catch (e) {} try { n.peer && n.peer.destroy(); } catch (e) {}
+    render();
+    (function retry() { if (net !== n || n.status !== 'down') return; joinAs(n, (ms) => setTimeout(retry, ms)); })();
+  }
+  function guestMsg(n, d) {
+    if (!d || d.t === 'ping') return;
+    if (d.t === 'no') {
+      n.err = { ver: 'アプリの版がちがいます。全員がページを読み込み直してください。', busy: 'この部屋はいま対戦中です。終わるまで待つか、別の合言葉で部屋を作ってください。', full: 'この部屋は満員です（6人まで）。', same: '同じ端末の別の画面が、もうこの部屋に入っています。' }[d.why] || '部屋に入れませんでした。';
+      n.status = 'stop'; ss.del('mz-role-' + n.room); try { n.peer.destroy(); } catch (e) {} S = null; lobby = null; render(); return;
+    }
+    if (d.t === 'lobby') { lobby = d; if (S) { S = null; clearTimeout(vt); settle = false; sel = null; aim = null; oks = []; } render(); return; }
+    if (d.t !== 'state' || !d.S) return;
+    const old = S, same = old && G.gid === d.gid;
+    me = d.me; info = d.info; oks = d.oks || []; aim = d.aim || null; busy = false; G.gid = d.gid;
+    if (!same) { clearTimeout(vt); settle = false; fresh = false; sel = null; S = d.S; lastAct = d.lastAct || ''; flash = S.phase === 'play' && S.turn === me; render(); }
+    else if (d.S.rev.length > old.rev.length) { S = d.S; lastAct = d.lastAct || ''; sel = null; visFlip(); }
+    else if ((old.phase === 'miss' || old.phase === 'trio') && !d.S.rev.length) { clearTimeout(vt); settle = false; sel = null; visNext(() => { S = d.S; }); }
+    else { S = d.S; if (S.turn !== me || S.phase !== 'play') sel = null; render(); }
+  }
+  // 別のアプリから戻ったとき・回線が戻ったときは、待たずにすぐ確かめる
+  const poke = () => { const n = net; if (!n) return; if (n.role === 'guest' && n.status === 'up' && (!n.conn || !n.conn.open)) guestDown(); else if (n.role === 'host' && n.peer && n.peer.disconnected && !n.peer.destroyed) { try { n.peer.reconnect(); } catch (e) {} } };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poke(); });
+  addEventListener('online', poke);
+  addEventListener('beforeunload', (e) => { if (net && S && S.phase !== 'over') { e.preventDefault(); e.returnValue = ''; } });
+
+  // ───────── 操作 ─────────
+  function tapAct(a) { // 自分がめくる
+    if (auth()) return doAct(me, a);
+    send({ t: 'act', a }); sel = null; busy = true; render();
+  }
+  function setSel(key) { sel = key; if (net) { if (net.role === 'host') pushAll(); else send({ t: 'sel', a: key }); } render(); }
+  function pressOk() { if (!net || !S || !waiting() || settle) return; if (net.role === 'host') return addOk(me); if (oks.indexOf(me) < 0) oks = oks.concat(me); send({ t: 'ok' }); render(); }
+  function setName(v) { myName = cleanName(v); ls.set('mz-name', myName); if (!net || !lobby) return; if (net.role === 'host') { const p = lobby.players.find((x) => x.pid === myPid); if (p) p.name = nm(); pushAll(); } else send({ t: 'name', name: nm() }); render(); }
+  app.addEventListener('input', (e) => { if (e.target.id === 'rm') { const v = cleanRoom(e.target.value); if (v !== e.target.value) e.target.value = v; roomDraft = v; } });
+  app.addEventListener('change', (e) => { if (e.target.id === 'nm') setName(e.target.value); });
+  app.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'nm') e.target.blur(); });
   app.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.dataset.a) { if (t.dataset.a === sel) return act(JSON.parse(sel)); sel = t.dataset.a; return render(); } // えらんだ札をもう一度タップでもめくれる
+    if (t.dataset.a) { if (t.dataset.a === sel) return tapAct(JSON.parse(sel)); return setSel(t.dataset.a); } // えらんだ札をもう一度タップでもめくれる
     if (t.dataset.n) { count = +t.dataset.n; return render(); }
     if (t.dataset.lv) { level = +t.dataset.lv; return render(); }
     if (t.dataset.pace) { pace = t.dataset.pace; return render(); }
     if (t.dataset.th) { setTheme(+t.dataset.th); return render(); }
+    if (t.dataset.cp && net && net.role === 'host' && lobby) { lobby.cpus = +t.dataset.cp; pushAll(); return render(); }
+    if (t.dataset.clv && net && net.role === 'host' && lobby) { lobby.level = +t.dataset.clv; pushAll(); return render(); }
     const g = t.dataset.go;
     if (g === 'theme') { setTheme((theme + 1) % THEMES.length); return render(); }
-    if (g === 'next') next();
-    else if (g === 'open') { if (sel) act(JSON.parse(sel)); }
+    if (g === 'next') doNext();
+    else if (g === 'ok') pressOk();
+    else if (g === 'open') { if (sel) tapAct(JSON.parse(sel)); }
     else if (g === 'step') cpuMove();
-    else if (g === 'start') { showRules = false; start(); }
-    else if (g === 'home') { clearTimeout(timer); S = null; aim = null; showRules = false; render(); }
+    else if (g === 'start') { showRules = false; homeMsg = ''; start(); }
+    else if (g === 'home') { if (net) { showLeave = true; render(); } else { clearTimeout(timer); clearTimeout(vt); S = null; aim = null; settle = false; showRules = false; render(); } }
+    else if (g === 'stay') { showLeave = false; render(); }
+    else if (g === 'leave') leave();
     else if (g === 'rules') { showRules = true; render(); }
     else if (g === 'close') { showRules = false; render(); }
+    else if (g === 'online') { const r = cleanRoom(roomDraft); if (r.length < 6) { homeMsg = '合言葉は6〜12文字で入れてください（0・1・I・O は使えません）。'; return render(); } homeMsg = ''; enterRoom(r); }
+    else if (g === 'retry') { ss.del('mz-role-' + net.room); enterRoom(net.room); }
+    else if (g === 'copy') { const link = location.origin + location.pathname + '?room=' + net.room; const done = (v) => { copied = v; render(); }; try { navigator.clipboard.writeText(link).then(() => done('ok'), () => done('ng')); } catch (x) { done('ng'); } }
+    else if (g === 'ready' || g === 'unready') { if (lobby && lobby.players[lobby.you]) lobby.players[lobby.you].ready = g === 'ready'; send({ t: 'ready', on: g === 'ready' }); render(); }
+    else if (g === 'begin') { if (net && net.role === 'host' && lobby && !S) begin(); }
+    else if (g === 'tolobby') { if (net && net.role === 'host' && S) { clearTimeout(timer); clearTimeout(vt); S = null; settle = false; aim = null; sel = null; oks = []; lobby.players.forEach((x) => { x.ready = x.pid === myPid; }); pushAll(); render(); } }
+    else if (g === 'sub') { if (net && net.role === 'host' && S && S.phase === 'play' && !G.cpu[S.turn] && !connOf(G.pid[S.turn])) { G.sub[S.turn] = true; pushAll(); render(); tick(); } }
   });
-  window.__t = { get S() { return S; } };
-  render();
+  window.__t = { get S() { return S; }, get me() { return me; }, get net() { return net; }, get lobby() { return lobby; }, get oks() { return oks; }, get settle() { return settle; } };
+  const urlRoom = cleanRoom(new URLSearchParams(location.search).get('room'));
+  if (urlRoom.length >= 6) enterRoom(urlRoom); else render();
 })();
 </script>
 </body>
