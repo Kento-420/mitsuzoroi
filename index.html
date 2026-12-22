@@ -250,7 +250,25 @@ html.ingame,html.ingame body{overscroll-behavior-y:contain}
 .goal b{color:var(--ink)}
 .no{display:inline-grid;place-items:center;width:17px;height:17px;margin-right:4px;border-radius:50%;background:var(--ink);color:var(--panel);font-style:normal;font-weight:800;font-size:11px;line-height:1;vertical-align:1px}
 /* 長い説明でも、とじるボタンはいつも見える */
-.box>.btn.go:last-child{position:sticky;bottom:0;flex:none;box-shadow:0 -10px 12px 4px var(--panel)}
+.foot{position:sticky;bottom:-20px;margin:0 -20px -20px;padding:10px 20px 20px;background:var(--panel);flex:none}
+.goal .set,.why .set{display:inline-grid;width:18px;height:22px;font-size:11.5px;border-width:1px;border-radius:4px;box-shadow:none;vertical-align:-6px;margin:0 2px}
+.why .set{width:24px;height:30px;font-size:14px;vertical-align:-9px}
+/* めくれる札の決まり */
+.pickbox{background:var(--panel);border:2px solid var(--line);border-radius:18px;padding:10px 14px 12px;display:grid;gap:9px;margin-top:6px}
+.box .pickbox{background:var(--bg)}
+.pickbox .gt{color:var(--ink)}
+.pickbox .mini{flex:none;width:126px;display:flex;gap:3px;align-items:center}
+.pickbox .card{width:22px;height:30px;border-radius:5px;font-size:11px}
+.pickbox .card .lb{font-size:10px}
+.pickbox .ok{box-shadow:0 0 0 2.5px var(--acc)}
+.pickbox .ng{opacity:.45;box-shadow:none}
+.pickbox .ng::after{display:grid;place-items:center;content:"✕";inset:0;top:0;left:0;color:#fff;font-size:13px;opacity:1}
+/* 自分の番：相手の手札のまんなかは薄く、タップすると理由が出る */
+.picking .opp .card.mid{opacity:.5}
+.card[data-no]{cursor:not-allowed}
+.tip{position:absolute;z-index:8;transform:translate(-50%,-100%);background:var(--ink);color:var(--panel);font-weight:800;font-size:12.5px;line-height:1.3;padding:6px 11px;border-radius:12px;white-space:nowrap;pointer-events:none;box-shadow:0 4px 10px rgba(90,66,38,.35);animation:tipin 2.2s both}
+@keyframes tipin{0%{opacity:0;transform:translate(-50%,-80%)}8%,85%{opacity:1;transform:translate(-50%,-100%)}100%{opacity:0;transform:translate(-50%,-100%)}}
+@media (prefers-reduced-motion:reduce){.tip{opacity:1}}
 /* ゴール（勝ち方）は、あそびかたの3コマとは別の形：青いわくの中に1行ずつ */
 .goalbox{background:var(--mine-bg);border:2px solid var(--acc);border-radius:18px;padding:10px 14px 12px;display:grid;gap:9px;margin-top:6px}
 .gt{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-weight:800;font-size:16px;color:var(--mine-t)}
@@ -478,9 +496,9 @@ if (typeof document !== 'undefined') (() => {
   // ───────── 画面の部品 ─────────
   // up=表向きで描く／mv=この札をめくる手／can=いまタップできるか／mid=相手の手札のまんなか（重なってふちだけ見える）
   function cardHtml(c, up, mv, can, mid, sz, lb) {
-    const rev = E.isRev(S, c.id), last = rev && S.rev[S.rev.length - 1].id === c.id, show = up || rev, key = mv ? JSON.stringify(mv) : '', tap = can && mv;
+    const rev = E.isRev(S, c.id), last = rev && S.rev[S.rev.length - 1].id === c.id, show = up || rev, key = mv ? JSON.stringify(mv) : '', tap = can && mv, no = can && !mv && !rev; // no=自分の番だけれど、この札はめくれない
     const cls = (show ? 'v' + c.v : 'back') + (rev ? ' rev' : '') + (mid && !rev ? ' mid' : '') + (last ? ' last' : '') + (last && fresh ? ' new' : '') + (last && S.phase === 'miss' && S.rev.length > 1 && !settle ? ' bad' : '') + (rev && S.phase === 'trio' && !settle ? ' trio' : '') + (tap ? ' tap' : '') + (tap && key === sel ? ' sel' : '') + (key && key === aimV ? ' aim' : '');
-    return '<button class="card ' + cls + '" data-c="' + c.id + '" style="--h:' + hue(c.v) + (sz == null ? '' : ';--s:' + sz) + '"' + (tap ? " data-a='" + key + "'" : ' disabled') + (show && !(mid && !rev) ? ' data-v="' + c.v + '"' : '') + ' aria-label="' + (show ? c.v : '伏せ札' + (lb || '')) + '">' + (show && !(mid && !rev) ? c.v : lb ? '<span class="lb">' + lb + '</span>' : '') + '</button>';
+    return '<button class="card ' + cls + '" data-c="' + c.id + '" style="--h:' + hue(c.v) + (sz == null ? '' : ';--s:' + sz) + '"' + (tap ? " data-a='" + key + "'" : no ? ' data-no="1" aria-disabled="true"' : ' disabled') + (show && !(mid && !rev) ? ' data-v="' + c.v + '"' : '') + ' aria-label="' + (show ? c.v : '伏せ札' + (lb || '')) + '">' + (show && !(mid && !rev) ? c.v : lb ? '<span class="lb">' + lb + '</span>' : '') + '</button>';
   }
   // えらんだ札（なければ最後にめくった札）の角に、番の人のコマを置く。出はじめは席から飛んでくる
   function placeTok() {
@@ -510,18 +528,32 @@ if (typeof document !== 'undefined') (() => {
     b.className = 'ring'; b.style.left = r.left + r.width / 2 + scrollX + 'px'; b.style.top = r.top + r.height / 2 + scrollY + 'px';
     document.getElementById('fx').appendChild(b); setTimeout(() => b.remove(), 1400);
   }
+  // めくれない札をタップしたとき：札がふるえて、その上に理由が出る
+  function nope(el) {
+    const r = el.getBoundingClientRect(), fx = document.getElementById('fx'), b = document.createElement('div');
+    fx.querySelectorAll('.tip').forEach((x) => x.remove());
+    b.className = 'tip'; b.textContent = 'ここはめくれない。手札は両はし（小・大）だけ';
+    b.style.left = Math.min(Math.max(r.left + r.width / 2, 150), innerWidth - 150) + scrollX + 'px'; b.style.top = r.top - 8 + scrollY + 'px';
+    fx.appendChild(b); setTimeout(() => b.remove(), 2200);
+    try { el.animate([{ translate: '0 0' }, { translate: '-5px 0' }, { translate: '5px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 300 }); } catch (e) {}
+  }
   function pipsHtml() {
     return '<div class="pips" aria-label="この番でめくった数字">' + [0, 1, 2].map((i) => { const r = S.rev[i]; return r ? '<span class="pip' + (fresh && i === S.rev.length - 1 ? ' new' : '') + (S.phase === 'miss' && i === S.rev.length - 1 && i > 0 && !settle ? ' bad' : '') + '" style="--h:' + hue(r.v) + '">' + r.v + '</span>' : '<span class="pip empty"></span>'; }).join('') + '</div>';
   }
   // 勝ち方を、いまの自分の状況に合わせて1行で出す
+  const winNums = (sets) => (sets.length === 1 ? [7, 7 - sets[0], sets[0] + 7, sets[0] - 7].filter((n, i, a) => n >= 1 && n <= 12 && n !== sets[0] && a.indexOf(n) === i) : []);
   function goalOf(sets) {
-    if (sets.length >= 2) return '<b>勝ちまで</b>：あと1セット（どの数字でも勝ち）';
-    if (!sets.length) return '<b>勝ち方</b>：3セット集める ／ 7をそろえる ／ 足すか引くかで7になる2セット';
-    const s = sets[0], ns = [7, 7 - s, s + 7, s - 7].filter((n, i, a) => n >= 1 && n <= 12 && n !== s && a.indexOf(n) === i);
-    return '<b>勝ちまで</b>：' + ns.join(' か ') + ' をそろえれば勝ち（ほかの数字ならあと2セット）';
+    if (sets.length >= 2) return '<b>あと1セットで勝ち</b>（どの数字でも）';
+    if (!sets.length) return '<b>ゴール</b>' + face(7, 'set') + 'をそろえる か、どれでも3セット';
+    return '<b>次にそろえたら勝ち</b>' + winNums(sets).map((v) => face(v, 'set')).join('') + '（ほかの数字なら あと2セット）';
   }
   // 勝ち方の3つを絵で見せる（はじめの画面・最初の対戦の前・ルール）
   const st3 = (a) => '<span class="sets">' + a.map((v) => face(v, 'set')).join('') + '</span>';
+  // めくれる札の決まりを絵で見せる：場の札はどれでも、手札は両はし（いちばん小さい・大きい）だけ
+  const bk = (cls, lb) => '<span class="card back ' + cls + '">' + (lb ? '<span class="lb">' + lb + '</span>' : '') + '</span>';
+  const pickHtml = () => '<div class="pickbox"><div class="gt">めくれる札<small>自分の番に、ここから1枚ずつ</small></div>' +
+    '<div class="gr"><span class="mini">' + bk('ok') + bk('ok') + bk('ok') + '</span><span><b>場の札</b>どれでもめくれる</span></div>' +
+    '<div class="gr"><span class="mini">' + bk('ok', '小') + bk('ng') + bk('ng') + bk('ng') + bk('ok', '大') + '</span><span><b>だれかの手札の両はしだけ</b>いちばん小さい札か、いちばん大きい札。まんなかはめくれない（自分の手札も同じ）</span></div></div>';
   const winsHtml = () => '<div class="goalbox"><div class="gt">ゴール<small>どれか1つを先に達成した人の勝ち</small></div>' +
     [[[2, 9, 11], '3セット集める', 'どの数字でもいい'], [[7], '7をそろえる', 'これ1セットだけで勝ち'], [[3, 4], '足すか引くかで7になる2セット', '3と4、1と8、5と12 など']].map((r) => '<div class="gr">' + st3(r[0]) + '<span><b>' + r[1] + '</b>' + r[2] + '</span></div>').join('') + '</div>';
   const waiting = () => S.phase === 'miss' || S.phase === 'trio' || S.phase === 'over' || !!G.gate;
@@ -550,7 +582,8 @@ if (typeof document !== 'undefined') (() => {
     let aimTxt = ''; if (aimV) { try { aimTxt = shortOf(JSON.parse(aimV)) + ' をえらんだ'; } catch (e) {} }
     if (settle) return '<div class="status' + (my ? ' mine' : '') + '">' + av(S.turn) + '<div><div class="t">' + (my ? 'あなたの番' : esc(who) + ' の番') + '</div><small>めくっています…</small></div></div>';
     if (S.phase === 'miss') return '<div class="status miss">' + av(S.turn) + '<div><div class="t">' + esc(subj) + '：はずれ</div><small>札は伏せてもどる</small></div></div>';
-    if (S.phase === 'trio') return '<div class="status hit">' + av(S.turn) + '<div><div class="t">' + S.rev[0].v + ' がそろった！</div><small>3枚もらって番はおしまい</small></div></div>';
+    const got = S.phase === 'trio' ? S.players[S.turn].sets.concat(S.rev[0].v) : [], after = !got.length ? '' : E.winCheck(got) ? 'これで勝ち！' : got.length >= 2 ? 'あと1セットで勝ち' : '次は ' + winNums(got).join('・') + ' で勝ち';
+    if (S.phase === 'trio') return '<div class="status hit">' + av(S.turn) + '<div><div class="t">' + S.rev[0].v + ' がそろった！</div><small>' + after + '</small></div></div>';
     if (my) return '<div class="status mine">' + av(me) + '<div><div class="t">あなたの番</div><small>' + (S.rev.length ? S.rev[0].v + ' をあと' + (3 - S.rev.length) + '枚さがそう' : '光っている札を1枚えらぼう') + '</small></div></div>';
     return '<div class="status">' + av(S.turn) + '<div><div class="t">' + esc(who) + ' の番</div><small>' + (offline(S.turn) ? 'つなぎ直し中…' : aimTxt ? esc(aimTxt) : lastAct ? esc(lastAct) : '考え中…') + '</small></div></div>';
   }
@@ -565,7 +598,7 @@ if (typeof document !== 'undefined') (() => {
       if (net) b = oks.indexOf(me) < 0 ? go('ok', 'OK（次は ' + esc(nx) + ' の番）') : done('OKを押しました ・ みんなを待っています（' + okCount() + '）');
       else b = pace === 'auto' ? wait('次は ' + esc(nx) + ' の番…') : go('next', 'OK（次は ' + esc(nx) + ' の番）');
     }
-    else if (mine) b = sel ? go('open', 'めくる（' + esc(whereOf(JSON.parse(sel))) + '）') : wait('札をえらぶと、ここに「めくる」が出ます');
+    else if (mine) b = sel ? go('open', 'めくる（' + esc(whereOf(JSON.parse(sel))) + '）') : wait('めくれるのは光っている札だけ（場の札と、手札の両はし）');
     else if (S.turn === me) b = wait('めくっています…');
     else if (net && offline(S.turn)) b = info[S.turn].sub ? wait(esc(who) + ' の代わりにCPUが進めています…') : net.role === 'host' ? go('sub', esc(who) + ' の代わりにCPUが進める') : wait(esc(who) + ' がつなぎ直し中…');
     else if (!net && pace === 'step' && S.rev.length) b = go('step', 'OK（' + esc(who) + ' の続きを見る）');
@@ -573,19 +606,20 @@ if (typeof document !== 'undefined') (() => {
     return '<div class="okbar">' + b + '</div>';
   }
   function overHtml() {
-    const why = { seven: '7をそろえた', link: '足すか引くかで7になる2セット', three: '3セット集めた', count: 'セットの数がいちばん多い' }[S.reason];
+    let why = { seven: face(7, 'set') + ' をそろえた（7は1セットで勝ち）', three: '3セット集めた', count: 'セットの数がいちばん多い' }[S.reason] || '';
+    if (S.reason === 'link') { const ws = S.players[S.winner].sets; ws.forEach((a) => ws.forEach((b) => { if (a < b && a + b === 7) why = face(a, 'set') + ' ＋ ' + face(b, 'set') + ' ＝ 7（足して7になる2セット）'; else if (a > b && a - b === 7) why = face(a, 'set') + ' − ' + face(b, 'set') + ' ＝ 7（引いて7になる2セット）'; })); }
     const head = S.winner < 0 ? '引き分け' : S.winner === me ? 'あなたの勝ち！' : esc(S.players[S.winner].name) + ' の勝ち';
     let btn;
     if (!net) btn = '<button class="btn go" data-go="start">もう一度</button><button class="btn" data-go="home">人数と強さを変える</button>';
     else btn = (oks.indexOf(me) < 0 ? '<button class="btn go" data-go="ok">もう一度</button>' : '<button class="btn done" disabled>「もう一度」を押しました ・ みんなを待っています（' + okCount() + '）</button>') +
       (net.role === 'host' ? '<button class="btn quiet" data-go="tolobby">待合室にもどる（人数を変える）</button>' : '') + '<button class="btn quiet" data-go="home">部屋を出る</button>';
-    return '<div class="over"><div class="box"><h2>' + head + '</h2><p class="lead">' + (S.winner < 0 ? 'セットの数が並びました' : why) + '</p>' +
+    return '<div class="over"><div class="box"><h2>' + head + '</h2><p class="lead why">' + (S.winner < 0 ? 'セットの数が並びました' : why) + '</p>' +
       S.players.map((q, i) => '<div class="res' + (i === S.winner ? ' win' : '') + '">' + av(i) + '<b>' + esc(q.name) + '</b>' + (net && oks.indexOf(i) >= 0 ? '<span class="okd">OK</span>' : '') + '<span class="sets">' + (q.sets.map((v) => face(v, 'set')).join('') || '<span class="lead">なし</span>') + '</span></div>').join('') + btn + '</div></div>';
   }
   function homeHtml() {
     const m = (a) => '<span class="mini">' + a.map((v) => (v ? face(v, 'card') : '<span class="card back"></span>')).join('') + '</span>';
     return '<h1>みつぞろい</h1><p class="lead">同じ数字を3枚めくってそろえる、記憶と探り合いのカードゲーム。</p>' +
-      '<div class="lab">あそびかた（自分の番にすること）</div><div class="how"><div>' + m([5, 0, 0]) + '<span><i class="no">1</i>1枚めくる</span></div><div>' + m([5, 5, 0]) + '<span><i class="no">2</i>同じなら続ける</span></div><div>' + m([5, 5, 5]) + '<span><i class="no">3</i>3枚でもらえる</span></div></div>' + winsHtml() +
+      '<div class="lab">あそびかた（自分の番にすること）</div><div class="how"><div>' + m([5, 0, 0]) + '<span><i class="no">1</i>1枚めくる</span></div><div>' + m([5, 5, 0]) + '<span><i class="no">2</i>同じなら続ける</span></div><div>' + m([5, 5, 5]) + '<span><i class="no">3</i>3枚でもらえる</span></div></div>' + pickHtml() + winsHtml() +
       '<div class="lab">人数（あなた＋CPU）</div><div class="row">' + [3, 4, 5, 6].map((n) => '<button class="btn' + (n === count ? ' on' : '') + '" data-n="' + n + '">' + n + '人</button>').join('') + '</div>' +
       '<div class="lab">CPUの強さ（覚えのよさ）</div><div class="row">' + LV.map((s, i) => '<button class="btn' + (i === level ? ' on' : '') + '" data-lv="' + i + '">' + s + '</button>').join('') + '</div>' +
       '<div class="lab">進み方（相手の番をどこで止めるか）</div><div class="row">' + [['step', '1枚ずつOK'], ['turn', '番ごとにOK'], ['auto', '自動']].map((x) => '<button class="btn' + (pace === x[0] ? ' on' : '') + '" data-pace="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
@@ -626,7 +660,7 @@ if (typeof document !== 'undefined') (() => {
     document.documentElement.classList.toggle('ingame', !!(net && S));
     if (!S) {
       const f = document.activeElement, keep = f && (f.id === 'nm' || f.id === 'rm') ? [f.id, f.value, f.selectionStart] : null;
-      app.innerHTML = net ? lobbyHtml() : homeHtml(); app.classList.remove('picked', 'watch'); placeTok();
+      app.innerHTML = net ? lobbyHtml() : homeHtml(); app.classList.remove('picked', 'watch', 'picking'); placeTok();
       if (keep) { const el = document.getElementById(keep[0]); if (el) { el.value = keep[1]; el.focus(); try { el.setSelectionRange(keep[2], keep[2]); } catch (e) {} } }
       return;
     }
@@ -645,12 +679,12 @@ if (typeof document !== 'undefined') (() => {
     flash = false; fresh = false;
     if (showLeave) h += leaveHtml();
     else if (S.phase === 'over') h += overHtml();
-    else if (net && G.gate) h += '<div class="over"><div class="box"><h2>はじめる前に：勝ち方は3つ</h2>' + winsHtml() + '<p class="lead small">全員が「わかった」を押すと対戦がはじまります。</p>' +
-      (oks.indexOf(me) < 0 ? '<button class="btn go" data-go="ok">わかった</button>' : '<button class="btn done" disabled>押しました ・ みんなを待っています（' + okCount() + '）</button>') + '</div></div>';
-    else if (showWin) h += '<div class="over"><div class="box"><h2>はじめる前に：勝ち方は3つ</h2>' + winsHtml() + '<p class="lead small">「わかった」を押すと対戦がはじまります。あとで「ルール」からも見られます。</p><button class="btn go" data-go="gotit">わかった（はじめる）</button></div></div>';
-    else if (showRules) h += '<div class="over"><div class="box"><h2>ルール</h2><p class="lead small">' + (net ? 'オンライン対戦は、ルールを見ているあいだも進みます。' : 'ルールを見ているあいだ、対戦は止まっています。') + '</p>' + winsHtml() + '<div class="lab">あそびかた</div>' + RULES + '<button class="btn go" data-go="close">とじる（対戦にもどる）</button></div></div>';
+    else if (net && G.gate) h += '<div class="over"><div class="box"><h2>はじめる前に</h2>' + pickHtml() + winsHtml() + '<p class="lead small">全員が「わかった」を押すと対戦がはじまります。</p>' +
+      '<div class="foot">' + (oks.indexOf(me) < 0 ? '<button class="btn go" data-go="ok">わかった</button>' : '<button class="btn done" disabled>押しました ・ みんなを待っています（' + okCount() + '）</button>') + '</div></div></div>';
+    else if (showWin) h += '<div class="over"><div class="box"><h2>はじめる前に</h2>' + pickHtml() + winsHtml() + '<p class="lead small">「わかった」を押すと対戦がはじまります。あとで「ルール」からも見られます。</p><div class="foot"><button class="btn go" data-go="gotit">わかった（はじめる）</button></div></div></div>';
+    else if (showRules) h += '<div class="over"><div class="box"><h2>ルール</h2><p class="lead small">' + (net ? 'オンライン対戦は、ルールを見ているあいだも進みます。' : 'ルールを見ているあいだ、対戦は止まっています。') + '</p>' + pickHtml() + winsHtml() + '<div class="lab">あそびかた</div>' + RULES + '<div class="foot"><button class="btn go" data-go="close">とじる（対戦にもどる）</button></div></div></div>';
     const was = new Map(); app.querySelectorAll('.card[data-c]').forEach((el) => was.set(el.dataset.c, el.getBoundingClientRect()));
-    app.innerHTML = h; app.classList.toggle('picked', !!(mine && sel)); app.classList.toggle('watch', !myTurn); placeTok(); if (wasFresh) burst();
+    app.innerHTML = h; app.classList.toggle('picked', !!(mine && sel)); app.classList.toggle('picking', mine); app.classList.toggle('watch', !myTurn); placeTok(); if (wasFresh) burst();
     if (was.size && !still()) {
       const moves = []; // 先に全部測ってから動かす（測定に動きが混ざらないように）
       app.querySelectorAll('.card[data-c]').forEach((el) => { const a = was.get(el.dataset.c); if (!a) return; const b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top; if (Math.abs(dx) + Math.abs(dy) > 1.5) moves.push([el, dx, dy]); });
@@ -861,6 +895,7 @@ if (typeof document !== 'undefined') (() => {
   app.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'nm') e.target.blur(); });
   app.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.no) return nope(t);
     if (t.dataset.a) { if (t.dataset.a === sel) return tapAct(JSON.parse(sel)); return setSel(t.dataset.a); } // えらんだ札をもう一度タップでもめくれる
     if (t.dataset.n) { count = +t.dataset.n; return render(); }
     if (t.dataset.lv) { level = +t.dataset.lv; return render(); }
