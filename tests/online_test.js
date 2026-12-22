@@ -60,6 +60,8 @@ const fails = [], ok = (c, msg) => { if (!c) { fails.push(msg); console.log('  N
   await until(async () => !!(await P['はる'].$('[data-go="begin"]')), 'はじめるが出る');
   await P['はる'].click('[data-go="begin"]');
   await until(async () => (await Promise.all(Object.values(P).map(st))).every((x) => x.S), '全員の画面で対戦が始まる');
+  await sleep(1200); ok((await st(P['はる'])).S.rev === 0 && (await P['なつ'].$$('.card.tap')).length === 0, '全員が「わかった」を押すまで対戦は進まない');
+  await P['なつ'].screenshot({ path: '/home/claude/shots/on-gate.png' });
   const seats = {}; for (const w of Object.keys(P)) seats[w] = (await st(P[w])).me;
   ok(new Set(Object.values(seats)).size === 3, '3人が別々の席');
 
@@ -73,6 +75,7 @@ const fails = [], ok = (c, msg) => { if (!c) { fails.push(msg); console.log('  N
     const pg = P[who]; if (!pg || pg.isClosed()) return;
     try {
       if (await pg.$('[data-go="sub"]')) { await pg.click('[data-go="sub"]', { timeout: 800 }); subs++; return; }
+      if (await pg.$('.over [data-go="ok"]') && !(await pg.evaluate(() => window.__t.S.phase === 'over'))) { await pg.click('.over [data-go="ok"]', { timeout: 800 }); return; }
       if (await pg.$('.okbar [data-go="ok"]')) { await pg.click('.okbar [data-go="ok"]', { timeout: 800 }); return; }
       const taps = await pg.$$('.card.tap'); if (!taps.length) return;
       await taps[Math.floor(Math.random() * taps.length)].click({ timeout: 800 });
