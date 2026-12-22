@@ -3,7 +3,7 @@
 const { chromium } = require('/opt/npm-tools/node_modules/playwright');
 const URL = 'http://127.0.0.1:8765/index.html?room=TESTRM';
 const fake = (who) => {
-  window.__mzFast = true;
+  window.__mzFast = true; try { localStorage.setItem('mz-win-seen', '1'); } catch (e) {}
   try { sessionStorage.setItem('mz-pid', 'PID' + who); sessionStorage.setItem('mz-name', who); } catch (e) {}
   const bc = new BroadcastChannel('fakepeer'), peers = new Map(), conns = new Map(), rnd = () => Math.random().toString(36).slice(2);
   const ev = (o) => { const h = {}; o.on = (t, f) => { (h[t] = h[t] || []).push(f); return o; }; o.emit = (t, ...a) => (h[t] || []).slice().forEach((f) => { try { f(...a); } catch (e) { console.error('handler', e && e.stack || e); } }); };
@@ -111,7 +111,7 @@ const fails = [], ok = (c, msg) => { if (!c) { fails.push(msg); console.log('  N
   // 7. 決着まで → 全員「もう一度」で次の対戦
   ok(await run(async () => (await Promise.all(Object.values(P).map(st))).every((x) => x.S && x.S.phase === 'over'), 240000), '全員の画面で決着する');
   await P['あき'].screenshot({ path: '/home/claude/shots/on-over-guest.png' });
-  for (const w of Object.keys(P)) await P[w].click('.over [data-go="ok"]').catch(() => ok(false, w + ' もう一度が押せない'));
+  let first = true; for (const w of Object.keys(P)) { await P[w].click('.over [data-go="ok"]').catch(() => ok(false, w + ' もう一度が押せない')); if (first) { first = false; await sleep(300); await P[w].screenshot({ path: '/home/claude/shots/on-again.png' }); } }
   ok(await until(async () => (await Promise.all(Object.values(P).map(st))).every((x) => x.S && x.S.phase === 'play' && x.S.sets === '0000'), '次の対戦が始まる'), '全員の「もう一度」で次の対戦が始まる');
 
   // 8. 4人目は対戦中の部屋に入れない
