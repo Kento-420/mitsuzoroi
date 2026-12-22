@@ -303,11 +303,8 @@ html.ingame,html.ingame body{overscroll-behavior-y:contain}
 .me{padding:5px 10px 8px}
 .opp .av{width:24px;height:24px;font-size:12px}
 .hand{padding-top:3px}
-/* めくれる札は青く光る（ゆっくり、ちらつかない程度に） */
-.card.tap{box-shadow:0 0 0 3px var(--acc),0 0 10px 3px color-mix(in srgb,var(--acc) 55%,transparent);animation:breathe 2.6s ease-in-out infinite}
-@keyframes breathe{50%{box-shadow:0 0 0 3px var(--acc),0 0 18px 7px color-mix(in srgb,var(--acc) 60%,transparent)}}
-.card.sel{animation:none}
-.picked .card.tap:not(.sel){animation:none}
+/* めくれる札は、青いふち（枠）だけで示す。光らせない */
+.card.tap:not(.sel){box-shadow:0 0 0 3px var(--acc);animation:none}
 /* 札の下の小さな知らせ：出せる／同じ数字！／7は即勝ち */
 .ctag{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);z-index:3;font-size:9.5px;font-weight:800;line-height:1;padding:2px 6px;border-radius:999px;white-space:nowrap;background:var(--acc);color:#fffdf6;pointer-events:none}
 .ctag.hot{background:var(--ink);color:var(--panel)}
@@ -624,7 +621,7 @@ if (typeof document !== 'undefined') (() => {
   const turnHtml = () => '<div class="pickbox"><div class="gt">自分の番にすること</div>' +
     '<div class="how">' + [[[5, 0, 0], '1枚めくる'], [[5, 5, 0], '同じなら続ける'], [[5, 5, 5], '3枚でもらえる']].map((x, i) => '<div>' + mini(x[0]) + '<span><i class="no">' + (i + 1) + '</i>' + x[1] + '</span></div>').join('') + '</div>' +
     '<div class="gr"><span class="mini">' + bk('ok') + bk('ok') + bk('ok') + '</span><span><b>場の札</b>はどれでもめくれる</span></div>' +
-    '<div class="gr"><span class="mini">' + bk('ok', '小') + bk('ng') + bk('ng') + bk('ng') + bk('ok', '大') + '</span><span><b>手札は両はしだけ</b>小か大。自分の手札も同じ</span></div></div>';
+    '<div class="gr"><span class="mini">' + bk('ok', '小') + bk('ng') + bk('ng') + bk('ng') + bk('ok', '大') + '</span><span><b>手札は小さい順。めくれるのは両はしだけ</b>「小」からは小さい数字、「大」からは大きい数字が出る</span></div></div>';
   const winsHtml = () => '<div class="goalbox"><div class="gt">ゴール<small>どれか1つを先に達成した人の勝ち</small></div>' +
     [[[2, 9, 11], '3セット集める', 'どの数字でもいい'], [[7], '7をそろえる', 'これ1セットだけで勝ち'], [[3, 4], '足すか引くかで7になる2セット', '3と4、1と8、5と12 など']].map((r) => '<div class="gr">' + st3(r[0]) + '<span><b>' + r[1] + '</b>' + r[2] + '</span></div>').join('') + '</div>';
   const waiting = () => S.phase === 'miss' || S.phase === 'trio' || S.phase === 'over' || !!G.gate;
@@ -655,7 +652,7 @@ if (typeof document !== 'undefined') (() => {
     if (S.phase === 'miss') return '<div class="status miss">' + av(S.turn) + '<div><div class="t">' + esc(subj) + '：はずれ</div><small>もどる札の場所を覚えよう</small></div></div>';
     const got = S.phase === 'trio' ? S.players[S.turn].sets.concat(S.rev[0].v) : [], after = !got.length ? '' : E.winCheck(got) ? 'これで勝ち！' : got.length >= 2 ? 'あと1セットで勝ち' : '次は ' + winNums(got).join('・') + ' で勝ち';
     if (S.phase === 'trio') return '<div class="status hit">' + av(S.turn) + '<div><div class="t">' + S.rev[0].v + ' がそろった！</div><small>' + after + '</small></div></div>';
-    if (my) return '<div class="status mine">' + av(me) + '<div><div class="t">あなたの番</div><small>' + (S.rev.length ? S.rev[0].v + ' をあと' + (3 - S.rev.length) + '枚さがそう' : '青いふちの札を1枚えらぼう') + '</small></div></div>';
+    if (my) return '<div class="status mine">' + av(me) + '<div><div class="t">あなたの番</div><small>' + (S.rev.length ? S.rev[0].v + ' をあと' + (3 - S.rev.length) + '枚 ・ ' + (S.rev[0].v <= 4 ? '「小」にあるかも' : S.rev[0].v >= 9 ? '「大」にあるかも' : '場にあるかも') : '青いふちの札を1枚えらぼう') + '</small></div></div>';
     return '<div class="status">' + av(S.turn) + '<div><div class="t">' + esc(who) + ' の番</div><small>' + (offline(S.turn) ? 'つなぎ直し中…' : aimTxt ? esc(aimTxt) : lastAct ? esc(lastAct) : '考え中…') + '</small></div></div>';
   }
   const humans = () => S.players.map((_, i) => i).filter((i) => (info ? !info[i].cpu && info[i].conn : i === me));
@@ -749,9 +746,10 @@ if (typeof document !== 'undefined') (() => {
     [1000, () => { dLab('', '場の札（まんなか）'); dRow([5, 8, 3, 2, 9]); dCap('ちがう数字が出たら、伏せてもどる', 1); }],
     [800, () => dTap(0)], [500, () => dFlip(0)], [700, () => dTap(1)], [500, () => dFlip(1)],
     [500, () => { dMark(1, 'dbad'); dq('.dfin').style.opacity = 0; }], [1100, () => { dBack(0); dBack(1); }],
-    [1100, () => { dLab('きつね', 'きつね の手札（小さい順にならんでいる）'); dRow([2, 4, 6, 9, 11], true); dCap('人の手札は、両はし（小・大）だけめくれる', 2); }],
+    [1100, () => { dLab('きつね', 'きつね の手札（小さい順にならんでいる）'); dRow([2, 4, 6, 9, 11], true); dCap('手札は小さい順。めくれるのは両はしだけ', 2); }],
     [900, () => dTap(2)], [500, () => dMark(2, 'dbad')], [1000, () => dTap(0)], [500, () => dFlip(0)], [800, () => dTap(4)], [500, () => dFlip(4)],
-    [1200, () => { dLab('あなた', 'あなた の手札'); dRow([1, 3, 5, 8, 12], true, true); dCap('自分の手札も同じ。出せるのは両はしだけ', 3); }],
+    [700, () => { dq('.dfin').style.opacity = 0; dCap('「小」からは小さい数字、「大」からは大きい数字が出る', 2); }],
+    [2300, () => { dLab('あなた', 'あなた の手札'); dRow([1, 3, 5, 8, 12], true, true); dCap('自分の手札も同じ。出せるのは両はしだけ', 3); }],
     [900, () => dTap(2)], [500, () => dMark(2, 'dbad')], [1000, () => dTap(0)], [500, () => dMark(0, 'dwin')], [800, () => dTap(4)], [500, () => dMark(4, 'dwin')],
     [1300, () => { dLab('', 'ゴール'); dGoal([2, 9, 11], '3セットで勝ち'); dCap('ゴールは3つ。どれか1つで勝ち', 4); }],
     [1600, () => dGoal([7], '7なら1セットで勝ち')], [1600, () => dGoal([3, 4], '3＋4＝7 でも勝ち')], [1600, () => dGoal([8, 1], '8−1＝7 でも勝ち')], [1700, null]];
