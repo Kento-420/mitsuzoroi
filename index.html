@@ -686,7 +686,7 @@ if (typeof document !== 'undefined') (() => {
   }
   function homeHtml() {
     return '<h1>みつぞろい</h1><p class="lead">同じ数字を3枚めくってそろえる、記憶と探り合いのカードゲーム。</p>' +
-      '<div class="lab">おてほん（見ているだけで分かる）</div>' + SLOT +
+      '<div class="lab">おてほん</div>' + SLOT +
       '<details class="rules" id="dhow"' + (howOpen ? ' open' : '') + '><summary>あそびかたとゴールを止めて見る</summary>' + turnHtml() + winsHtml() + '</details>' +
       '<div class="lab">人数（あなた＋CPU）</div><div class="row">' + [3, 4, 5, 6].map((n) => '<button class="btn' + (n === count ? ' on' : '') + '" data-n="' + n + '">' + n + '人</button>').join('') + '</div>' +
       '<div class="lab">CPUの強さ（覚えのよさ）</div><div class="row">' + LV.map((s, i) => '<button class="btn' + (i === level ? ' on' : '') + '" data-lv="' + i + '">' + s + '</button>').join('') + '</div>' +
