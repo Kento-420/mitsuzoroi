@@ -283,6 +283,26 @@ html.ingame,html.ingame body{overscroll-behavior-y:contain}
 .gr{display:flex;align-items:center;gap:10px;font-size:12.5px;line-height:1.4;color:var(--sub)}
 .gr .sets{flex:none;width:100px;gap:8px;justify-content:flex-start}
 .gr b{display:block;font-size:13.5px;color:var(--ink)}
+/* 盤面のラベル：場の札／だれの手札か。自分の番は、何がめくれるかを青い字で添える */
+.fcap,.hcap{font-size:10.5px;font-weight:800;color:var(--sub);text-align:center;line-height:1.25;white-space:nowrap}
+.fcap{font-size:12px}
+.fcap b{margin-left:6px}
+.fcap b,.hcap b{color:var(--mine-t);background:var(--mine-bg);border-radius:999px;padding:1px 7px}
+.hcol{display:grid;gap:3px;justify-items:center;margin:0 auto;min-width:0;max-width:100%}
+.pips{position:relative}
+.pips::before{content:"この番でめくった数";position:absolute;right:0;top:-12px;font-size:9px;font-weight:800;line-height:1;white-space:nowrap;opacity:.7}
+.okbar .btn.go[data-go="open"]{animation:nudge 1s ease-in-out 2}
+@keyframes nudge{50%{transform:scale(1.04)}}
+.dlab{display:flex;align-items:center;justify-content:center;gap:6px;min-height:22px;font-size:12px;font-weight:800;color:var(--sub)}
+.dlab .av{width:20px;height:20px;font-size:11px}
+/* ラベルを足したぶん、すき間を詰めて1画面に収める */
+#app{gap:6px;padding-top:8px}
+.top .btn{min-height:30px}
+.status{min-height:50px;padding:4px 12px}
+.seat{gap:3px;padding:5px 6px}
+.me{padding:5px 10px 8px}
+.opp .av{width:24px;height:24px;font-size:12px}
+.hand{padding-top:3px}
 /* おてほん（動く見本） */
 .demo{background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:10px 10px 8px;display:grid;gap:6px}
 .box .demo{background:var(--bg)}
@@ -608,11 +628,11 @@ if (typeof document !== 'undefined') (() => {
     const tag = (offline(p) ? '<span class="reach">切断</span>' : '') + (net && waiting() && !settle && oks.indexOf(p) >= 0 ? '<span class="okd">OK</span>' : '');
     const cls = 'seat' + (on ? ' turn' : ' rest');
     if (kind === 'me') return '<div data-p="' + p + '" class="' + cls + ' me"><div class="who">' + av(p) + '<span class="nm">あなた</span>' + tag + sets + '</div><div class="goal">' + goalOf(q.sets) + '</div>' +
-      (q.hand.length ? '<div class="ends"><span>◀ 小さい</span><span>手札</span><span>大きい ▶</span></div><div class="hand' + (q.hand.length > 7 ? ' many' : '') + '">' + cards + '</div>' : '<div class="end">手札なし</div>') + '</div>';
+      (q.hand.length ? '<div class="ends"><span>◀ 小さい</span><span>' + (mine ? '自分の手札 ・ 出せるのは両はしだけ' : '自分の手札') + '</span><span>大きい ▶</span></div><div class="hand' + (q.hand.length > 7 ? ' many' : '') + '">' + cards + '</div>' : '<div class="end">手札なし</div>') + '</div>';
     const who = '<div class="who">' + av(p) + '<span class="nm">' + esc(q.name) + '</span>' + (q.sets.length >= 2 ? '<span class="reach">あと1</span>' : '') + tag + '</div>';
-    const none = '<span class="end">手札なし</span>';
-    if (kind === 'top') return '<div data-p="' + p + '" class="' + cls + ' opp topseat">' + who + sets + '<div class="hhand">' + (q.hand.length ? cards : none) + '</div></div>';
-    return '<div data-p="' + p + '" class="' + cls + ' opp side">' + who + sets + '<div class="vhand">' + (q.hand.length ? cards : none) + '</div></div>';
+    const none = '<span class="end">手札なし</span>', hcap = q.hand.length ? '<div class="hcap">' + (mine ? '<b>小か大だけ</b>' : '手札' + q.hand.length + '枚') + '</div>' : '';
+    if (kind === 'top') return '<div data-p="' + p + '" class="' + cls + ' opp topseat">' + who + sets + '<div class="hcol">' + hcap + '<div class="hhand">' + (q.hand.length ? cards : none) + '</div></div></div>';
+    return '<div data-p="' + p + '" class="' + cls + ' opp side">' + who + sets + hcap + '<div class="vhand">' + (q.hand.length ? cards : none) + '</div></div>';
   }
   function statusHtml() {
     const who = S.players[S.turn].name, my = S.turn === me, subj = my ? 'あなた' : who;
@@ -696,9 +716,10 @@ if (typeof document !== 'undefined') (() => {
   // 小さな札と指が動いて「3枚そろえる → はずれはもどる → 手札は両はしだけ → ゴール」を順にくり返す。
   // 画面を描きなおしても続きから動くよう、部品は1つだけ作って、置き場所（#demoslot）に差しこむ。
   const demoEl = document.createElement('div'); demoEl.className = 'demo';
-  demoEl.innerHTML = '<div class="dstage"><div class="drow"></div><i class="dfin"></i></div><div class="dcap"></div><div class="ddots"><i></i><i></i><i></i><i></i></div>';
+  demoEl.innerHTML = '<div class="dlab"></div><div class="dstage"><div class="drow"></div><i class="dfin"></i></div><div class="dcap"></div><div class="ddots"><i></i><i></i><i></i><i></i><i></i></div>';
   const dq = (q) => demoEl.querySelector(q), dCard = (i) => dq('.drow').children[i];
-  const dRow = (vals, hand) => { dq('.dfin').style.opacity = 0; dq('.drow').innerHTML = vals.map((v, i) => { const end = i === 0 || i === vals.length - 1; return '<span class="card back' + (hand ? (end ? ' ok' : ' dmid') : '') + '" data-n="' + v + '" style="--h:' + hue(v) + '">' + (hand && end ? '<span class="lb">' + (i ? '大' : '小') + '</span>' : '') + '</span>'; }).join(''); };
+  const dRow = (vals, hand, up) => { dq('.dfin').style.opacity = 0; dq('.drow').innerHTML = vals.map((v, i) => { const end = i === 0 || i === vals.length - 1; return '<span class="card ' + (up ? 'v' + v : 'back') + (hand ? (end ? ' ok' : ' dmid') : '') + '" data-n="' + v + '" style="--h:' + hue(v) + '">' + (up ? v : hand && end ? '<span class="lb">' + (i ? '大' : '小') + '</span>' : '') + '</span>'; }).join(''); };
+  const dLab = (who, t) => { dq('.dlab').innerHTML = (who ? ini(who) : '') + '<span>' + t + '</span>'; };
   const dTap = (i) => { const c = dCard(i), f = dq('.dfin'); f.style.opacity = 1; f.style.left = c.offsetLeft + c.offsetWidth / 2 + 'px'; f.style.top = c.offsetTop + c.offsetHeight * 0.62 + 'px'; };
   const dFlip = (i) => { const c = dCard(i), v = c.dataset.n; c.className = 'card v' + v + ' dnew'; c.textContent = v; };
   const dBack = (i) => { const c = dCard(i); c.className = 'card back dnew'; c.textContent = ''; };
@@ -706,15 +727,17 @@ if (typeof document !== 'undefined') (() => {
   const dCap = (t, n) => { dq('.dcap').textContent = t; [...dq('.ddots').children].forEach((d, k) => d.classList.toggle('on', k === n)); };
   const dGoal = (vs, t) => { dq('.dfin').style.opacity = 0; dq('.drow').innerHTML = '<span class="dg">' + vs.map((v) => face(v, 'set')).join('') + '<b>' + t + '</b></span>'; };
   const DEMO = [
-    [0, () => { dRow([5, 8, 5, 2, 5]); dCap('同じ数字を3枚めくると、もらえる', 0); }],
+    [0, () => { dLab('', '場の札（まんなか）'); dRow([5, 8, 5, 2, 5]); dCap('同じ数字を3枚めくると、もらえる', 0); }],
     [800, () => dTap(0)], [500, () => dFlip(0)], [700, () => dTap(2)], [500, () => dFlip(2)], [700, () => dTap(4)], [500, () => dFlip(4)],
     [500, () => { [0, 2, 4].forEach((i) => dMark(i, 'dwin')); dq('.dfin').style.opacity = 0; }], [1000, () => [0, 2, 4].forEach((i) => dMark(i, 'dgone'))],
-    [1000, () => { dRow([5, 8, 3, 2, 9]); dCap('ちがう数字が出たら、伏せてもどる', 1); }],
+    [1000, () => { dLab('', '場の札（まんなか）'); dRow([5, 8, 3, 2, 9]); dCap('ちがう数字が出たら、伏せてもどる', 1); }],
     [800, () => dTap(0)], [500, () => dFlip(0)], [700, () => dTap(1)], [500, () => dFlip(1)],
     [500, () => { dMark(1, 'dbad'); dq('.dfin').style.opacity = 0; }], [1100, () => { dBack(0); dBack(1); }],
-    [1100, () => { dRow([2, 4, 6, 9, 11], true); dCap('人の手札は、両はし（小・大）だけ', 2); }],
+    [1100, () => { dLab('きつね', 'きつね の手札（小さい順にならんでいる）'); dRow([2, 4, 6, 9, 11], true); dCap('人の手札は、両はし（小・大）だけめくれる', 2); }],
     [900, () => dTap(2)], [500, () => dMark(2, 'dbad')], [1000, () => dTap(0)], [500, () => dFlip(0)], [800, () => dTap(4)], [500, () => dFlip(4)],
-    [1200, () => { dGoal([2, 9, 11], '3セットで勝ち'); dCap('ゴールは3つ。どれか1つで勝ち', 3); }],
+    [1200, () => { dLab('あなた', 'あなた の手札'); dRow([1, 3, 5, 8, 12], true, true); dCap('自分の手札も同じ。出せるのは両はしだけ', 3); }],
+    [900, () => dTap(2)], [500, () => dMark(2, 'dbad')], [1000, () => dTap(0)], [500, () => dMark(0, 'dwin')], [800, () => dTap(4)], [500, () => dMark(4, 'dwin')],
+    [1300, () => { dLab('', 'ゴール'); dGoal([2, 9, 11], '3セットで勝ち'); dCap('ゴールは3つ。どれか1つで勝ち', 4); }],
     [1600, () => dGoal([7], '7なら1セットで勝ち')], [1600, () => dGoal([3, 4], '3＋4＝7 でも勝ち')], [1600, () => dGoal([8, 1], '8−1＝7 でも勝ち')], [1700, null]];
   let di = 0;
   (function run() {
@@ -740,7 +763,7 @@ if (typeof document !== 'undefined') (() => {
     const cols = S.center.length === 8 ? 4 : 3;
     let h = '<div class="top"><b>みつぞろい</b><button class="btn" data-go="theme">色：' + THEMES[theme][0] + '</button><button class="btn" data-go="rules">ルール</button><button class="btn" data-go="home">やめる</button></div>' + netbarHtml() + statusHtml().replace(/<\/div>$/, pipsHtml() + '</div>');
     if (L[1].length) h += '<div class="tops' + (L[1].length > 1 ? ' multi' : '') + '">' + L[1].map((p) => seatHtml(p, 'top')).join('') + '</div>';
-    h += '<div class="table"><div class="tl">' + L[0].map((p) => seatHtml(p, 'side')).join('') + '</div><div class="center">' +
+    h += '<div class="table"><div class="tl">' + L[0].map((p) => seatHtml(p, 'side')).join('') + '</div><div class="center"><div class="fcap">場の札' + (mine ? '<b>どれでもめくれる</b>' : '') + '</div>' +
       '<div class="grid" style="grid-template-columns:repeat(' + cols + ',minmax(0,48px))">' + S.center.map((c, i) => (c ? cardHtml(c, false, E.isRev(S, c.id) ? null : { t: 'c', i }, mine) : '<span class="card gone"></span>')).join('') + '</div></div><div class="tr">' + L[2].map((p) => seatHtml(p, 'side')).join('') + '</div></div>' + seatHtml(me, 'me');
     if (myTurn) h += '<div class="frame"></div>';
     if (S.phase !== 'over') h += barHtml(mine);
